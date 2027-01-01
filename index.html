@@ -29,19 +29,17 @@
   .pin.closed { z-index: 0; background: #e3e5e8; color: #5c636a; } /* 営業中のピンの下に置く */
   .pin.closed .icon { filter: grayscale(1); opacity: .6; }
   .pin.closed .flag { filter: none; } /* 白黒だと国の区別がつかないので、薄くするだけ */
-  /* 店名。地図の地名と見分けられるように、ピンと同じ色の札にする。visibility で隠し、並べる前に大きさを測れるようにする */
+  /* 店名。いつもピンの真下に出す。地図の地名と見分けられるように、ピンと同じ色の枠を付ける。
+     visibility で隠し、並べる前に大きさを測れるようにする */
   .pin .name {
-    position: absolute; visibility: hidden; box-sizing: border-box; width: max-content; max-width: 140px;
-    padding: 2px 6px; border: 1.5px solid #fff; border-radius: 7px; background: var(--c); color: #fff;
-    font-size: 11.5px; line-height: 1.3; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
-    text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.3);
+    position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); visibility: hidden;
+    box-sizing: border-box; width: max-content; max-width: 150px; padding: 2px 7px;
+    border: 2px solid var(--c); border-radius: 8px; background: #fff; color: #1b1f23;
+    font-size: 13px; line-height: 1.25; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+    text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.3);
   }
-  .pin.closed .name { background: #e3e5e8; color: #5c636a; }
-  .pin[data-name] .name { visibility: visible; }
-  .pin[data-name=below] .name { top: calc(100% + 2px); left: 50%; transform: translateX(-50%); }
-  .pin[data-name=above] .name { bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); }
-  .pin[data-name=right] .name { left: calc(100% + 2px); top: 50%; transform: translateY(-50%); text-align: left; }
-  .pin[data-name=left] .name { right: calc(100% + 2px); top: 50%; transform: translateY(-50%); text-align: right; }
+  .pin.named .name { visibility: visible; }
+  .pin.closed .name { border-color: #b6bbc1; color: #5c636a; }
   .pin.selected { outline: 3px solid #24292e; z-index: 10; }
 
   #bar {
@@ -292,6 +290,7 @@ function createPin(shop) {
   label.className = 'label';
   label.textContent = shop.genre.label;
   el.append(iconOf(shop.genre), label);
+  el.dataset.reviews = shop.reviews ?? 0;
   if (shop.reviews >= MANY_REVIEWS) {
     const name = document.createElement('span');
     name.className = 'name';
@@ -335,30 +334,28 @@ function fitWidth(name) {
   if (name.style.width || !name.offsetWidth) return;
   const text = document.createRange();
   text.selectNodeContents(name);
-  name.style.width = `${Math.ceil(text.getBoundingClientRect().width) + 16}px`; // 左右の余白と枠
+  name.style.width = `${Math.ceil(text.getBoundingClientRect().width) + 19}px`; // 左右の余白と枠
 }
 
-// 店名は、ピンの下・上・右・左の順に、ほかのピンや店名に重ならない所へ出す。空きがなければ出さない
+// 店名は、ほかのピンや店名に重ならないときだけ、ピンの真下に出す。
+// 場所の取り合いになったら、営業中で口コミの多いお店を優先する
 function layoutNames(items, widths) {
   const taken = items.map(({ x, y }, i) => ({ x, y, w: widths[i], h: PIN_SIZE }));
   const isFree = (a, own) => taken.every((b, j) => (
     j === own || Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2 + 1));
-  items.forEach(({ el, x, y }, i) => {
-    delete el.dataset.name;
+  const rank = ({ el }) => Number(el.dataset.reviews) - (el.classList.contains('closed') ? 1e9 : 0);
+  const order = items.map((_, i) => i).sort((a, b) => rank(items[b]) - rank(items[a]));
+  for (const i of order) {
+    const { el, x, y } = items[i];
     const name = el.querySelector('.name');
-    if (!name) return;
+    el.classList.remove('named');
+    if (!name) continue;
     fitWidth(name);
-    const w = name.offsetWidth, h = name.offsetHeight;
-    const dx = (widths[i] + w) / 2, dy = (PIN_SIZE + h) / 2;
-    const spots = { below: [0, dy], above: [0, -dy], right: [dx, 0], left: [-dx, 0] };
-    for (const [side, [mx, my]] of Object.entries(spots)) {
-      const box = { x: x + mx, y: y + my, w, h };
-      if (!isFree(box, i)) continue;
-      el.dataset.name = side;
-      taken.push(box);
-      return;
-    }
-  });
+    const box = { x, y: y + (PIN_SIZE + name.offsetHeight) / 2, w: name.offsetWidth, h: name.offsetHeight };
+    if (!isFree(box, i)) continue;
+    el.classList.add('named');
+    taken.push(box);
+  }
 }
 
 function select(shop, el) {
