@@ -755,7 +755,8 @@ function opensInRange(place, now = new Date()) {
 function rangeHoursText(shop, now = new Date()) {
   const spans = openSpans(shop.place, now), [from, to] = restOfRange(shop.place, now);
   const whole = spans.length === 1 && spans[0][0] === from && spans[0][1] === to;
-  return `${rangeText(shop, now)}${whole ? 'は営業' : `のうち、${spans.map(spanText).join('と')}に営業`}`;
+  const text = ([a, b]) => (a === from && from > timeRange.from ? `今から${clockNext(b)}` : spanText([a, b]));
+  return `${rangeText(shop, now)}${whole ? 'は営業' : `のうち、${spans.map(text).join('と')}に営業`}`;
 }
 
 // 口コミが多く、チェーンでないお店を目立たせる。大きな街では半分以上が当てはまるので、多い順に絞る
@@ -965,13 +966,24 @@ function genreFromText(text) {
   return find(text) ?? find(text.replace(/(屋さん|屋|料理店|料理|のお?店)$/, ''));
 }
 
-// 場所を探す。駅名・地名で見つからなければ、お店などの名前として、今の地図の近くから探す
+// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、まず同じ名前の駅を探す。
+// 駅がなければ地名として、それもなければお店などの名前として、今の地図の近くから探す
 async function findPlace(text) {
-  const query = { textQuery: text, fields: ['location', 'viewport'], region: 'jp', maxResultCount: 1 };
-  const { places } = await inTime(Place.searchByText(query));
-  if (places.length || !(await reserve('move'))) return places[0];
   const { lat, lng } = map.getCenter().toJSON();
-  return (await inTime(Place.searchByText({ ...query, locationBias: { center: { lat, lng }, radius: 20000 } }))).places[0];
+  const near = { locationBias: { center: { lat, lng }, radius: MAX_RADIUS } };
+  const ask = async (textQuery, options) => {
+    const { places } = await inTime(Place.searchByText({
+      textQuery, fields: ['displayName', 'location', 'viewport'], region: 'jp', language: 'ja', maxResultCount: 1, ...options }));
+    return places[0];
+  };
+  if (!/[駅市区町村都道府県\d]$/.test(text)) {
+    const station = await ask(`${text}駅`, near);
+    if (station?.displayName.split(/[\s(（]/)[0] === `${text}駅`) return station;
+    if (!(await reserve('move'))) return null;
+  }
+  const place = await ask(text);
+  if (place || !(await reserve('move'))) return place;
+  return ask(text, near);
 }
 
 // 地図をその場所に合わせる。市や県のように広ければ全体を、それ以外は歩ける範囲を映す
