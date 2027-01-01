@@ -7,7 +7,7 @@ window.GOOGLE_MAPS_API_KEY = 'AIzaSyAjwR4vltpwK-FYuJ0U8y3l6HJe2KL-nHs';
 
 // 写真と検索の回数を数えて止める Firebase の設定。enabled が false のうちは制限なし
 window.USAGE_COUNTER = {
-  enabled: true,
+  enabled: false,
   projectId: 'genre-map-counter',
   apiKey: 'AIzaSyCo9XSNAbPS4OxjooF6F0yG78_QNREvmF4',
 };
