@@ -988,12 +988,12 @@ async function findPlace(text) {
   return inside || Math.hypot(at.lat - around.lat, at.lng - around.lng) < NEAR_STATION ? station : place;
 }
 
-// 地図をその場所に合わせる。市や県のように広ければ全体を、それ以外は歩ける範囲を映す
-const WIDE_DEGREES = 0.1; // 南北におよそ11km
+// 地図をその場所に合わせる。県のように広ければ全体を、市や区は中心を少し広めに、それ以外は歩ける範囲を映す
 function moveMap({ location, viewport }) {
   const box = viewport?.toJSON();
-  if (box && box.north - box.south > WIDE_DEGREES) return map.fitBounds(viewport, 0);
-  map.setZoom(16);
+  const height = box ? box.north - box.south : 0; // 緯度の差。1度はおよそ111km
+  if (height > 1) return map.fitBounds(viewport, 0);
+  map.setZoom(height > 0.05 ? 14 : 16);
   map.setCenter(location);
 }
 
