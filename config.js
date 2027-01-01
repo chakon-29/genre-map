@@ -4,3 +4,9 @@
 //   - 使える API: Maps JavaScript API, Places API (New)
 //   - 1日あたりの利用上限
 window.GOOGLE_MAPS_API_KEY = 'AIzaSyAjwR4vltpwK-FYuJ0U8y3l6HJe2KL-nHs';
+
+// 写真の枚数を数える Firebase の設定。projectId が空なら枚数の制限なし
+window.PHOTO_COUNTER = {
+  projectId: '',
+  apiKey: '',
+};

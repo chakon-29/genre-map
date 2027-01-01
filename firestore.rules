@@ -1,0 +1,27 @@
+rules_version = '2';
+// 今月読み込んだ写真の枚数だけを数える。1枚につき1ずつしか増やせない。
+// 使える枚数 = 33枚 × その月の日数。余りは翌日に繰り越し、990枚で止まる。
+// 日付は Google の無料枠の切り替わりに合わせて太平洋時間(UTC-8)で数える。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function now() {
+      return request.time - duration.value(8, 'h');
+    }
+    function thisMonth() {
+      return string(now().year()) + (now().month() < 10 ? '-0' : '-') + string(now().month());
+    }
+    function allowance() {
+      return now().day() > 30 ? 990 : 33 * now().day();
+    }
+    match /usage/{month} {
+      allow get: if true;
+      allow create: if month == thisMonth()
+        && request.resource.data.keys().hasOnly(['count'])
+        && request.resource.data.count == 1;
+      allow update: if month == thisMonth()
+        && request.resource.data.keys().hasOnly(['count'])
+        && request.resource.data.count == resource.data.count + 1
+        && request.resource.data.count <= allowance();
+    }
+  }
+}
