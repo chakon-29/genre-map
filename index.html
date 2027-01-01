@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ジャンルマップ</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #24292e; }
+  button, input { font: inherit; }
+  #map, #demo { position: fixed; inset: 0; }
+  #map { display: none; }
+  #demo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  .pin {
+    position: absolute; transform: translate(-50%, -50%);
+    display: flex; align-items: center; gap: 4px;
+    height: 32px; padding: 0 10px 0 7px; border: 2px solid #fff; border-radius: 16px;
+    background: var(--c); color: #fff; font-size: 13px; font-weight: 700; line-height: 1;
+    white-space: nowrap; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  }
+  .pin .icon { font-size: 16px; }
+  .pin.compact { width: 32px; padding: 0; justify-content: center; }
+  .pin.compact .label { display: none; }
+  .pin.selected { outline: 3px solid #24292e; z-index: 10; }
+
+  #bar {
+    position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px; z-index: 20;
+    display: flex; justify-content: center; gap: 8px; pointer-events: none;
+  }
+  #bar > * { pointer-events: auto; }
+  .btn {
+    min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #fff;
+    font-size: 14px; font-weight: 600; color: #24292e; cursor: pointer; box-shadow: 0 1px 5px rgba(0,0,0,.3);
+  }
+  .btn:disabled { color: #6b7280; }
+  .btn.primary { background: #24292e; color: #fff; }
+  #search, #locate { display: none; }
+  .live #search, .live #locate { display: block; }
+
+  #status {
+    position: fixed; top: calc(66px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 20;
+    max-width: calc(100% - 24px); padding: 7px 14px; border-radius: 8px;
+    background: rgba(36,41,46,.88); color: #fff; font-size: 13px; line-height: 1.4;
+  }
+  #status:empty { display: none; }
+
+  #card {
+    position: fixed; left: 12px; right: 12px; bottom: calc(28px + env(safe-area-inset-bottom)); z-index: 20;
+    max-width: 480px; margin: auto; padding: 16px 18px; border-radius: 14px;
+    background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.3);
+  }
+  #card[hidden] { display: none; }
+  #card h2 { margin: 0 40px 6px 0; font-size: 18px; line-height: 1.4; }
+  #card p { margin: 0 0 6px; font-size: 15px; }
+  #card a { color: #1a5fb4; font-size: 15px; }
+  #close { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; background: none; font-size: 22px; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="demo">
+  <svg viewBox="0 0 400 800" preserveAspectRatio="none" aria-hidden="true">
+    <rect width="400" height="800" fill="#f2f1ee"/>
+    <path d="M0 90h120v110H0zM290 560h110v120H290z" fill="#cfe8d0"/>
+    <g fill="none" stroke="#fff" stroke-width="9">
+      <path d="M0 230h400M0 380l400 -40M0 520l400 30M0 690h400M70 0v800M180 0l20 800M320 0l-20 800"/>
+    </g>
+    <path d="M-10 130L250 400L410 700" fill="none" stroke="#b9c8d8" stroke-width="18"/>
+    <path d="M260 0L230 800" fill="none" stroke="#777" stroke-width="2"/>
+  </svg>
+</div>
+
+<div id="bar">
+  <button class="btn primary" id="search">このエリアを検索</button>
+  <button class="btn" id="locate">現在地</button>
+</div>
+<div id="status" role="status"></div>
+
+<section id="card" hidden>
+  <button id="close" aria-label="閉じる">×</button>
+  <h2 id="c-name"></h2>
+  <p id="c-genre"></p>
+  <p id="c-reviews"></p>
+  <a id="c-link" target="_blank" rel="noopener">Google Mapで開く</a>
+</section>
+
+<script src="config.js"></script>
+<script>
+// ---------- 1. ジャンル定義:ここを変えると分類や見た目が変わる ----------
+// 色は大分類(肉・魚・麺…)、ラベルは細かいジャンル
+const COLOR = {
+  meat: '#b3261e', fish: '#1463a5', noodle: '#9a5b00', japanese: '#4d6b1f',
+  chinese: '#a12a5e', western: '#6a3fa0', asian: '#00705f', cafe: '#75513a', other: '#5c636a',
+};
+const GENRES = [
+  // [アイコン, ラベル, 大分類, Google のタイプ名]
+  ['🥩', '焼肉', 'meat', ['yakiniku_restaurant', 'korean_barbecue_restaurant', 'barbecue_restaurant']],
+  ['🥩', 'ステーキ', 'meat', ['steak_house']],
+  ['🍗', '焼き鳥', 'meat', ['yakitori_restaurant']],
+  ['🍗', '鶏料理', 'meat', ['chicken_restaurant', 'chicken_wings_restaurant']],
+  ['🐷', 'とんかつ', 'meat', ['tonkatsu_restaurant']],
+  ['🍔', 'バーガー', 'meat', ['hamburger_restaurant']],
+  ['🍣', '寿司', 'fish', ['sushi_restaurant']],
+  ['🐟', '魚料理', 'fish', ['seafood_restaurant', 'oyster_bar_restaurant']],
+  ['🍜', 'ラーメン', 'noodle', ['ramen_restaurant']],
+  ['🍜', '麺', 'noodle', ['noodle_shop', 'chinese_noodle_restaurant']],
+  ['🍛', 'カレー', 'asian', ['japanese_curry_restaurant', 'indian_restaurant', 'north_indian_restaurant', 'south_indian_restaurant']],
+  ['🏮', '居酒屋', 'japanese', ['japanese_izakaya_restaurant']],
+  ['🍲', '鍋', 'japanese', ['hot_pot_restaurant']],
+  ['🥟', '中華', 'chinese', ['chinese_restaurant', 'cantonese_restaurant', 'dumpling_restaurant', 'dim_sum_restaurant', 'taiwanese_restaurant']],
+  ['🍕', 'ピザ', 'western', ['pizza_restaurant']],
+  ['🍝', 'イタリアン', 'western', ['italian_restaurant']],
+  ['🍷', 'フレンチ', 'western', ['french_restaurant', 'bistro']],
+  ['🥘', 'スペイン', 'western', ['spanish_restaurant', 'tapas_restaurant']],
+  ['🌶', '韓国', 'asian', ['korean_restaurant']],
+  ['🍤', 'タイ', 'asian', ['thai_restaurant']],
+  ['🍜', 'ベトナム', 'asian', ['vietnamese_restaurant']],
+  ['☕', 'カフェ', 'cafe', ['cafe', 'coffee_shop', 'tea_house']],
+  ['🥐', 'パン', 'cafe', ['bakery', 'sandwich_shop', 'bagel_shop']],
+  ['🍺', 'バー', 'other', ['bar', 'pub', 'wine_bar', 'cocktail_bar']],
+  ['🍟', 'ファスト', 'other', ['fast_food_restaurant']],
+  ['🍳', 'ファミレス', 'western', ['family_restaurant']],
+  // 大まかなタイプは最後に置き、具体的なものを優先する
+  ['🍴', '洋食', 'western', ['western_restaurant']],
+  ['🍚', '和食', 'japanese', ['japanese_restaurant']],
+].map(([icon, label, group, types]) => ({ icon, label, color: COLOR[group], types }));
+
+const GENERIC = new Set(['restaurant', 'food', 'point_of_interest', 'establishment', 'meal_takeaway', 'meal_delivery']);
+
+function genreOf(primaryType, types = [], displayName = '') {
+  // 主タイプを優先。大まかなら types から具体的なものを探す
+  const byPrimary = GENRES.find(g => g.types.includes(primaryType));
+  if (byPrimary) return byPrimary;
+  if (primaryType && !GENERIC.has(primaryType) && displayName) {
+    return { icon: '🍽', label: displayName, color: COLOR.other };
+  }
+  return GENRES.find(g => g.types.some(t => types.includes(t)))
+    || { icon: '❔', label: 'ジャンル不明', color: COLOR.other };
+}
+
+// ---------- 2. ピンの描画(サンプルと本番で共通) ----------
+const $ = id => document.getElementById(id);
+let selectedPin = null;
+
+function createPin(shop) {
+  const el = document.createElement('button');
+  el.className = 'pin';
+  el.style.setProperty('--c', shop.genre.color);
+  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}`);
+  for (const [cls, text] of [['icon', shop.genre.icon], ['label', shop.genre.label]]) {
+    const s = document.createElement('span');
+    s.className = cls;
+    s.textContent = text;
+    el.append(s);
+  }
+  el.addEventListener('click', e => { e.stopPropagation(); select(shop, el); });
+  return el;
+}
+
+// 重なるピンは文字を隠してアイコンだけにする
+function layoutPins(items) {
+  const placed = [];
+  items.forEach(({ el }) => el.classList.remove('compact'));
+  const widths = items.map(({ el }) => el.offsetWidth);
+  items.forEach(({ el, x, y }, i) => {
+    const hit = placed.some(p => Math.abs(p.x - x) < (p.w + widths[i]) / 2 + 2 && Math.abs(p.y - y) < 34);
+    el.classList.toggle('compact', hit);
+    placed.push({ x, y, w: hit ? 32 : widths[i] });
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+  });
+}
+
+async function select(shop, el) {
+  selectedPin?.classList.remove('selected');
+  selectedPin = el;
+  el.classList.add('selected');
+  $('c-name').textContent = shop.name;
+  $('c-genre').textContent = `${shop.genre.icon} ${shop.genre.label}`;
+  $('c-link').hidden = !shop.url;
+  if (shop.url) $('c-link').href = shop.url;
+  $('c-reviews').textContent = '口コミ数を取得中…';
+  $('card').hidden = false;
+  let text;
+  try {
+    const n = await shop.reviews();
+    text = `口コミ ${n ?? 0}件`;
+  } catch (e) {
+    console.error(e);
+    text = '口コミ数を取得できませんでした';
+  }
+  if (selectedPin === el) $('c-reviews').textContent = text;
+}
+
+function closeCard() {
+  $('card').hidden = true;
+  selectedPin?.classList.remove('selected');
+  selectedPin = null;
+}
+
+// ---------- 3. サンプル表示(APIキーなし。店はすべて架空) ----------
+const SAMPLE = [
+  ['らーめん 見本亭', 'ramen_restaurant', 24, 27, 412], ['焼肉 サンプル', 'yakiniku_restaurant', 66, 24, 188],
+  ['鮨 かくう', 'sushi_restaurant', 46, 35, 96], ['中華 ためし軒', 'chinese_restaurant', 76, 40, 254],
+  ['トラットリア・デモ', 'italian_restaurant', 22, 45, 131], ['魚処 れいだい', 'seafood_restaurant', 55, 49, 73],
+  ['喫茶 テスト', 'cafe', 82, 53, 58], ['とんかつ 仮', 'tonkatsu_restaurant', 28, 58, 320],
+  ['カレーの見本', 'indian_restaurant', 62, 61, 207], ['居酒屋 サンプル', 'japanese_izakaya_restaurant', 40, 67, 4],
+  ['お食事処 かり', 'restaurant', 80, 69, 2], ['ビストロ・デモ', 'french_restaurant', 20, 74, 89],
+];
+
+function startDemo() {
+  setStatus('サンプル表示です(架空のお店)');
+  const pins = SAMPLE.map(([name, type, px, py, n]) => {
+    const el = createPin({ name, genre: genreOf(type), reviews: async () => n });
+    $('demo').append(el);
+    return { el, px, py };
+  });
+  const draw = () => layoutPins(pins.map(({ el, px, py }) => (
+    { el, x: innerWidth * px / 100, y: innerHeight * py / 100 })));
+  draw();
+  addEventListener('resize', draw);
+  $('demo').addEventListener('click', closeCard);
+}
+
+// ---------- 4. 本番表示(Google Maps + Places API New) ----------
+let map, overlay, Place;
+
+function startLive(key) {
+  document.body.classList.add('live');
+  $('demo').style.display = 'none';
+  $('map').style.display = 'block';
+  setStatus('地図を読み込み中…');
+  window.gm_authFailure = () => setStatus('APIキーを確認してください(API の有効化、請求先、リファラー制限)');
+  window.onMapsReady = () => initMap().catch(showError);
+  const s = document.createElement('script');
+  s.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({
+    key, v: 'weekly', language: 'ja', region: 'JP', loading: 'async', callback: 'onMapsReady' })}`;
+  s.onerror = () => setStatus('Google Map を読み込めませんでした');
+  document.head.append(s);
+}
+
+async function initMap() {
+  const { Map, OverlayView } = await google.maps.importLibrary('maps');
+  ({ Place } = await google.maps.importLibrary('places'));
+
+  map = new Map($('map'), {
+    center: { lat: 35.7243, lng: 139.7536 }, // 本駒込駅のあたり
+    zoom: 16, disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: false,
+    // Google 標準の店舗ピンを消す
+    styles: [{ featureType: 'poi.business', stylers: [{ visibility: 'off' }] }],
+  });
+
+  class PinOverlay extends OverlayView {
+    pins = [];
+    onAdd() {
+      this.layer = document.createElement('div');
+      this.layer.style.position = 'absolute';
+      this.getPanes().overlayMouseTarget.append(this.layer);
+    }
+    draw() {
+      const proj = this.getProjection();
+      if (!proj || !this.layer) return;
+      layoutPins(this.pins.map(({ el, location }) => {
+        const p = proj.fromLatLngToDivPixel(location);
+        return { el, x: p.x, y: p.y };
+      }));
+    }
+    onRemove() { this.layer.remove(); }
+    setShops(shops) {
+      this.pins = shops.map(s => ({ el: createPin(s), location: s.location }));
+      this.layer.replaceChildren(...this.pins.map(p => p.el));
+      for (const { el } of this.pins) OverlayView.preventMapHitsAndGesturesFrom?.(el);
+      this.draw();
+    }
+  }
+  overlay = new PinOverlay();
+  overlay.setMap(map);
+  map.addListener('click', closeCard);
+  google.maps.event.addListenerOnce(map, 'idle', search);
+}
+
+// 1回の検索で返る件数は少ないので、画面を4分割して検索する(= APIを4回呼ぶ)
+function quadrants(bounds) {
+  const ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
+  const h = (ne.lat() - sw.lat()) / 4, w = (ne.lng() - sw.lng()) / 4;
+  const midLat = (ne.lat() + sw.lat()) / 2;
+  const radius = Math.min(50000, Math.hypot(h * 111320, w * 111320 * Math.cos(midLat * Math.PI / 180)));
+  return [1, 3].flatMap(i => [1, 3].map(j => (
+    { center: { lat: sw.lat() + h * i, lng: sw.lng() + w * j }, radius })));
+}
+
+async function search() {
+  closeCard();
+  $('search').disabled = true;
+  setStatus('検索中…');
+  try {
+    const results = await Promise.all(quadrants(map.getBounds()).map(area => Place.searchNearby({
+      // 口コミ数はここでは取らない(料金区分が上がるため、タップ時に取得)
+      fields: ['id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI'],
+      locationRestriction: area, includedTypes: ['restaurant'], maxResultCount: 20,
+    })));
+    const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
+    const shops = unique.map(p => ({
+      name: p.displayName, location: p.location, url: p.googleMapsURI,
+      genre: genreOf(p.primaryType, p.types ?? [], p.primaryTypeDisplayName ?? ''),
+      reviews: async () => {
+        await p.fetchFields({ fields: ['userRatingCount'] });
+        return p.userRatingCount;
+      },
+    }));
+    overlay.setShops(shops);
+    const unknown = shops.filter(s => s.genre.label === 'ジャンル不明').length;
+    setStatus(shops.length ? `${shops.length}件(うちジャンル不明 ${unknown}件)` : 'お店が見つかりませんでした');
+  } catch (e) {
+    showError(e);
+  } finally {
+    $('search').disabled = false;
+  }
+}
+
+function locate() {
+  setStatus('現在地を取得中…');
+  navigator.geolocation.getCurrentPosition(
+    ({ coords }) => {
+      map.setCenter({ lat: coords.latitude, lng: coords.longitude });
+      map.setZoom(16);
+      setStatus('「このエリアを検索」を押してください');
+    },
+    () => setStatus('現在地を取得できませんでした'));
+}
+
+// ---------- 5. 共通・起動 ----------
+function setStatus(t) { $('status').textContent = t; }
+function showError(e) { console.error(e); setStatus(`エラー: ${e.message}`); }
+
+$('close').addEventListener('click', closeCard);
+$('search').addEventListener('click', search);
+$('locate').addEventListener('click', locate);
+const key = (window.GOOGLE_MAPS_API_KEY || '').trim();
+if (key) startLive(key); else startDemo();
+</script>
+</body>
+</html>
