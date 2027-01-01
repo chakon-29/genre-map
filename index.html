@@ -777,15 +777,15 @@ function getLocation() {
 
 let userActed = false; // 現在地を待つ間に操作されたら、地図を勝手に動かさない
 
-// 開いたとき: 現在地に移動してお店を出す。使えなければ東京駅から始める
+// 開いたとき: 現在地に移動する。使えなければ東京駅のまま。
+// 検索の回数を節約するため、お店はボタンが押されるまで探さない
 async function start() {
   setStatus('現在地を確認しています…');
   const location = await getLocation().catch(() => null);
   if (location) overlay.setMe(location);
   if (userActed) return;
-  if (!location) return search();
-  google.maps.event.addListenerOnce(map, 'idle', search);
-  map.setCenter(location);
+  if (location) map.setCenter(location);
+  hintSearch();
 }
 
 async function locate() {
