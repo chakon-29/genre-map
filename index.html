@@ -60,6 +60,8 @@
     position: absolute; width: 18px; height: 18px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%;
     background: #1a73e8; box-shadow: 0 0 0 8px rgba(26,115,232,.2), 0 1px 4px rgba(0,0,0,.4); pointer-events: none;
   }
+  #genre { display: none; justify-content: space-between; align-items: center; width: 100%; max-width: 464px; padding: 0 16px; font-size: 16px; font-weight: 400; }
+  .live #genre { display: flex; }
   #actions {
     display: none; position: fixed; left: 50%; translate: -50% 0; bottom: calc(32px + env(safe-area-inset-bottom)); z-index: 15;
     gap: 6px;
@@ -73,10 +75,11 @@
     background: rgba(36,41,46,.88); color: #fff; font-size: 13px; line-height: 1.4;
   }
   #status:empty { display: none; }
+  .live #status { top: calc(118px + env(safe-area-inset-top)); }
 
   /* 地図を動かすか、上にスワイプすると検索まわりを隠す */
   #bar, #status { touch-action: none; transition: translate .2s, opacity .2s, visibility .2s; }
-  .collapsed #bar, .collapsed #status { translate: 0 -120px; opacity: 0; visibility: hidden; }
+  .collapsed #bar, .collapsed #status { translate: 0 -180px; opacity: 0; visibility: hidden; }
   #open {
     display: none; position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 20;
     width: 44px; height: 44px; padding: 0; border-radius: 50%; align-items: center; justify-content: center;
@@ -135,10 +138,10 @@
     <input id="place" type="search" enterkeyhint="search" placeholder="駅名・地名で移動(例: 神楽坂)" aria-label="移動先の駅名・地名" autocomplete="off">
     <button class="btn">移動</button>
   </form>
+  <button class="btn" id="genre" aria-haspopup="dialog"><span id="genre-name">ジャンル: すべて</span><span aria-hidden="true">▾</span></button>
 </div>
 <div id="status" role="status"></div>
 <div id="actions">
-  <button class="btn" id="genre" aria-haspopup="dialog">ジャンル</button>
   <button class="btn primary" id="search">お店を検索</button>
 </div>
 <button class="btn" id="locate" aria-label="現在地へ移動">
@@ -426,13 +429,17 @@ async function search() {
   }
 }
 
-// ジャンルを選ぶと、今の範囲からそのジャンルのお店だけを探す
-function chooseGenre(next) {
+// ジャンルは条件として選ぶだけ。検索は下のボタンで行う
+function setGenre(next) {
   genre = next;
-  userActed = true;
-  $('genre').textContent = genre ? `${genre.icon} ${genre.label}` : 'ジャンル';
-  $('genre').setAttribute('aria-label', `ジャンルを選ぶ(今は${genre ? genre.label : 'すべて'})`);
-  search();
+  const name = genre ? `${genre.icon} ${genre.label}` : '';
+  $('genre-name').textContent = `ジャンル: ${name || 'すべて'}`;
+  $('search').textContent = genre ? `${name}を検索` : 'お店を検索';
+  hintSearch();
+}
+
+function hintSearch() {
+  setStatus(`下の「${$('search').textContent}」を押すと、お店が出ます`);
 }
 
 function openPicker() {
@@ -442,7 +449,7 @@ function openPicker() {
     if (g) b.style.setProperty('--c', g.color);
     b.textContent = text;
     b.setAttribute('aria-pressed', String(genre === g));
-    b.addEventListener('click', () => { $('picker').close(); chooseGenre(g); });
+    b.addEventListener('click', () => { $('picker').close(); setGenre(g); });
     return b;
   };
   const row = buttons => {
@@ -494,34 +501,59 @@ async function locate() {
     overlay.setMe(location);
     map.setZoom(16);
     map.setCenter(location);
-    setStatus('「お店を検索」を押すと、この周辺のお店が出ます');
+    $('place').value = movedTo = '';
+    hintSearch();
   } catch {
     collapse(false);
     setStatus('現在地を使えませんでした。上の欄に駅名や地名を入れてください');
   }
 }
 
-// 駅名・地名の場所へ移動する(お店の検索はしない)
+let movedTo = ''; // 最後に移動した場所の名前
+
+// 駅名・地名の場所へ移動する(お店の検索はしない)。うまくいけば true を返す
 async function goTo(text) {
-  // 「ラーメン」のように料理名が入ったら、今の範囲でそのジャンルを探す
+  // 「ラーメン」のように料理名が入ったら、ジャンルの条件にする
   const asGenre = GENRES.find(g => g.label === text || g.name?.exec(text)?.[0] === text);
   if (asGenre) {
     $('place').value = '';
-    return chooseGenre(asGenre);
+    setGenre(asGenre);
+    return true;
   }
   setStatus(`「${text}」を探しています…`);
   try {
     const { places } = await Place.searchByText({
       textQuery: text, fields: ['location'], region: 'jp', maxResultCount: 1,
     });
-    if (!places.length) return setStatus(`「${text}」という場所は見つかりませんでした。駅名や地名を入れてください`);
+    if (!places.length) {
+      collapse(false);
+      setStatus(`「${text}」という場所は見つかりませんでした。駅名や地名を入れてください`);
+      return false;
+    }
     closeCard();
+    // 地図の移動が終わるまで待つ。もともと同じ場所なら idle は来ないので、時間でも切り上げる
+    const settled = Promise.race([
+      new Promise(done => google.maps.event.addListenerOnce(map, 'idle', done)),
+      new Promise(done => setTimeout(done, 1500)),
+    ]);
     map.setZoom(16);
     map.setCenter(places[0].location);
-    setStatus('「お店を検索」を押すと、この周辺のお店が出ます');
+    movedTo = text;
+    await settled;
+    hintSearch();
+    return true;
   } catch (e) {
     showError(e);
+    return false;
   }
+}
+
+// 下のボタン: 場所が入力されたままなら移動してから、選んだジャンルで検索する
+async function searchWithConditions() {
+  userActed = true;
+  const text = $('place').value.trim();
+  if (text && text !== movedTo && !(await goTo(text))) return;
+  search();
 }
 
 // ---------- 4. 共通・起動 ----------
@@ -548,7 +580,7 @@ document.addEventListener('gesturestart', e => e.preventDefault());
 
 $('close').addEventListener('click', closeCard);
 $('photo-img').addEventListener('error', () => { if ($('photo-img').getAttribute('src')) showPhoto(null); });
-$('search').addEventListener('click', () => { userActed = true; search(); });
+$('search').addEventListener('click', searchWithConditions);
 $('genre').addEventListener('click', openPicker);
 $('picker').addEventListener('click', e => { // × か、外側を押したら閉じる
   if (e.target === $('picker') || e.target.closest('.close')) $('picker').close();
