@@ -29,28 +29,28 @@ window.go=async()=>{
   await T(t,async()=>{const q={textQuery:t,fields:['location','displayName','formattedAddress','viewport','types'],region:'jp',language:'ja',maxResultCount:1};const a=(await Place.searchByText(q)).places[0];const b=(await Place.searchByText({...q,locationBias:{center:{lat:35.6812,lng:139.7671},radius:20000}})).places[0];const d=p=>p?p.displayName+' ['+(p.formattedAddress||'').replace(/^日本、/,'').slice(0,28)+'] '+(p.viewport?Math.round((p.viewport.getNorthEast().lat()-p.viewport.getSouthWest().lat())*111)+'km ':'')+(p.types||[]).slice(0,2):'なし';return d(a)+'  /偏り→ '+(a&&b&&a.displayName===b.displayName&&a.formattedAddress===b.formattedAddress?'同じ':d(b))})}
  if(P==='find'){const reserve=async()=>true,MAX_RADIUS=50000;let map={getCenter:()=>({toJSON:()=>({lat:35.6812,lng:139.7671})})};const inTime = promise => Promise.race([
   promise, new Promise((_, reject) => setTimeout(reject, 20000, new Error('timeout')))]);
-// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、まず同じ名前の駅を探す。
-// 駅がなければ地名として、それもなければお店などの名前として、今の地図の近くから探す
+// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、同じ名前の駅が近くにあればそちらにする。
+// 近くかどうかも見るのは、「福岡」で富山県の福岡駅へ行かないようにするため
+const NEAR_STATION = 0.06; // およそ6km
 async function findPlace(text) {
   const { lat, lng } = map.getCenter().toJSON();
-  const near = { locationBias: { center: { lat, lng }, radius: MAX_RADIUS } };
-  const ask = async (textQuery, options) => {
+  const ask = async textQuery => {
     const { places } = await inTime(Place.searchByText({
-      textQuery, fields: ['displayName', 'location', 'viewport'], region: 'jp', language: 'ja', maxResultCount: 1, ...options }));
+      textQuery, fields: ['displayName', 'location', 'viewport'], region: 'jp', language: 'ja', maxResultCount: 1,
+      locationBias: { center: { lat, lng }, radius: MAX_RADIUS }, // 同じ名前がいくつもあれば、今の地図に近い方
+    }));
     return places[0];
   };
-  if (!/[駅市区町村都道府県\d]$/.test(text)) {
-    const station = await ask(`${text}駅`, near);
-    if (station?.displayName.split(/[\s(（]/)[0] === `${text}駅`) return station;
-    if (!(await reserve('move'))) return null;
-  }
-  const place = await ask(text);
-  if (place || !(await reserve('move'))) return place;
-  return ask(text, near);
+  if (/([駅市区町村県府\d]|東京都|北海道)$/.test(text) || !(await reserve('move'))) return ask(text);
+  const [place, station] = await Promise.all([ask(text), ask(`${text}駅`)]);
+  if (!place || station?.displayName.split(/[\s(（]/)[0] !== `${text}駅`) return place;
+  const box = place.viewport?.toJSON();
+  const at = station.location.toJSON(), around = place.location.toJSON();
+  const inside = box && at.lat < box.north && at.lat > box.south && at.lng < box.east && at.lng > box.west;
+  return inside || Math.hypot(at.lat - around.lat, at.lng - around.lng) < NEAR_STATION ? station : place;
 }
 
-
- for(const t of ['新宿','渋谷','池袋','日本橋','銀座','札幌','沖縄','北海道','京都','大阪','梅田','なんば','名古屋','博多','福岡','神田','中央公園','イオンモール','スシロー','高尾山','羽田空港','軽井沢','大阪府','新宿区','東京駅','神楽坂','白山','鎌倉','箱根','富士急ハイランド','ああああああ','Shibuya','シブヤ'])await T(t,async()=>{const p=await findPlace(t);if(!p)return 'なし';const b=p.viewport?.toJSON();return p.displayName+' '+p.location.lat().toFixed(3)+','+p.location.lng().toFixed(3)+' '+(b?Math.round((b.north-b.south)*111)+'km':'')})}
+ for(const t of ['新宿','渋谷','池袋','日本橋','銀座','札幌','沖縄','北海道','京都','大阪','梅田','なんば','名古屋','博多','福岡','神田','中央公園','イオンモール','スシロー','高尾山','羽田空港','軽井沢','大阪府','新宿区','東京駅','神楽坂','白山','鎌倉','箱根','富士急ハイランド','ああああああ','Shibuya','シブヤ','石川','香川','福島','横浜','吉祥寺','中野','府中','天神','すすきの','USJ','渋谷区道玄坂','六本木ヒルズ','千代田区丸の内1-9-1','長野','広島','ｼﾌﾞﾔ'])await T(t,async()=>{const p=await findPlace(t);if(!p)return 'なし';const b=p.viewport?.toJSON();return p.displayName+' '+p.location.lat().toFixed(3)+','+p.location.lng().toFixed(3)+' '+(b?Math.round((b.north-b.south)*111)+'km':'')})}
  if(P==='genres')for(const [nm,la,lo] of [['新宿',35.6917,139.7036],['白山',35.7217,139.7520]])for(const g of GENRES)await T(nm+' '+g.label,async()=>{const r=await Promise.all(halves(box(la,lo)).map(a=>Place.searchByText({textQuery:g.query,fields:FD,locationRestriction:a,maxResultCount:20,language:'ja',region:'jp'})));const u=[...new Map(r.flatMap(x=>x.places).map(p=>[p.id,p])).values()];const k={};let ok=0;for(const p of u){const l=genreOf({primaryType:p.primaryType,types:p.types,typeName:p.primaryTypeDisplayName,name:p.displayName})?.label??'×';if(l===g.label)ok++;else k[l]=(k[l]||0)+1}return ok+'/'+u.length+'  '+Object.entries(k).sort((a,b)=>b[1]-a[1]).slice(0,4).map(x=>x.join('')).join(' ')});
  if(P==='areas')for(const [nm,la,lo,z] of [['東京駅',35.6812,139.7671,16],['渋谷',35.6595,139.7005,16],['梅田',34.7025,135.4959,16],['神楽坂',35.7021,139.7411,16],['白山',35.7217,139.7520,16],['輪島',37.3906,136.8992,16],['高尾',35.6420,139.2820,16],['富良野',43.3421,142.3832,15],['成田空港',35.7720,140.3929,15]])await T(nm,async()=>{const b=box(la,lo,z);const r=await Promise.all(halves(b).map(a=>Place.searchNearby({fields:[...FD,'currentOpeningHours','userRatingCount'],locationRestriction:circleAround(a),maxResultCount:20,includedTypes:['restaurant','meal_takeaway'],excludedPrimaryTypes:NOT_FOOD})));const u=[...new Map(r.flatMap(x=>x.places).map(p=>[p.id,p])).values()];const k=360/256/2**z;const pt=u.map(p=>[(p.location.lng()-lo)/k,(p.location.lat()-la)/k/Math.cos(la*Math.PI/180)]);const inV=pt.filter(p=>Math.abs(p[0])<195&&Math.abs(p[1])<422).length;let cov=0,cov19=0;pt.forEach((a,i)=>{const d=Math.min(...pt.filter((_,j)=>j!==i).map(b=>Math.hypot(a[0]-b[0],a[1]-b[1])));if(d<16)cov++;if(d*2**(20-z)<16)cov19++});const gs=u.map(p=>genreOf({primaryType:p.primaryType,types:p.types,typeName:p.primaryTypeDisplayName,name:p.displayName}));const h24=u.filter(p=>p.currentOpeningHours?.periods?.some(x=>!x.close||((x.close.day*1440+x.close.hour*60+x.close.minute)-(x.open.day*1440+x.open.hour*60+x.open.minute)+10080)%10080>2000));
   return u.length+'店 画面内'+inV+' 重なり'+cov+' 最大拡大でも重なり'+cov19+' 不明'+gs.filter(x=>x?.label==='ジャンル不明').length+' 飲食以外'+gs.filter(x=>!x).length+' 営業時間なし'+u.filter(p=>!p.currentOpeningHours?.periods?.length).length+' 500件以上'+u.filter(p=>p.userRatingCount>=500).length+' チェーン'+u.filter(p=>isChain(p.displayName)).length+' 24h:'+h24.slice(0,2).map(p=>p.displayName+JSON.stringify(p.currentOpeningHours.periods.slice(0,2).map(x=>[x.open.day,x.open.hour,x.open.minute,x.close&&[x.close.day,x.close.hour,x.close.minute]]))).join(';')+'\n    以外の例: '+u.filter(p=>!isChain(p.displayName)).slice(0,14).map(p=>p.displayName).join(' / ')});

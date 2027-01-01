@@ -966,24 +966,25 @@ function genreFromText(text) {
   return find(text) ?? find(text.replace(/(屋さん|屋|料理店|料理|のお?店)$/, ''));
 }
 
-// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、まず同じ名前の駅を探す。
-// 駅がなければ地名として、それもなければお店などの名前として、今の地図の近くから探す
+// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、同じ名前の駅が近くにあればそちらにする。
+// 近くかどうかも見るのは、「福岡」で富山県の福岡駅へ行かないようにするため
+const NEAR_STATION = 0.06; // およそ6km
 async function findPlace(text) {
   const { lat, lng } = map.getCenter().toJSON();
-  const near = { locationBias: { center: { lat, lng }, radius: MAX_RADIUS } };
-  const ask = async (textQuery, options) => {
+  const ask = async textQuery => {
     const { places } = await inTime(Place.searchByText({
-      textQuery, fields: ['displayName', 'location', 'viewport'], region: 'jp', language: 'ja', maxResultCount: 1, ...options }));
+      textQuery, fields: ['displayName', 'location', 'viewport'], region: 'jp', language: 'ja', maxResultCount: 1,
+      locationBias: { center: { lat, lng }, radius: MAX_RADIUS }, // 同じ名前がいくつもあれば、今の地図に近い方
+    }));
     return places[0];
   };
-  if (!/[駅市区町村都道府県\d]$/.test(text)) {
-    const station = await ask(`${text}駅`, near);
-    if (station?.displayName.split(/[\s(（]/)[0] === `${text}駅`) return station;
-    if (!(await reserve('move'))) return null;
-  }
-  const place = await ask(text);
-  if (place || !(await reserve('move'))) return place;
-  return ask(text, near);
+  if (/([駅市区町村県府\d]|東京都|北海道)$/.test(text) || !(await reserve('move'))) return ask(text);
+  const [place, station] = await Promise.all([ask(text), ask(`${text}駅`)]);
+  if (!place || station?.displayName.split(/[\s(（]/)[0] !== `${text}駅`) return place;
+  const box = place.viewport?.toJSON();
+  const at = station.location.toJSON(), around = place.location.toJSON();
+  const inside = box && at.lat < box.north && at.lat > box.south && at.lng < box.east && at.lng > box.west;
+  return inside || Math.hypot(at.lat - around.lat, at.lng - around.lng) < NEAR_STATION ? station : place;
 }
 
 // 地図をその場所に合わせる。市や県のように広ければ全体を、それ以外は歩ける範囲を映す
