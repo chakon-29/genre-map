@@ -9,6 +9,12 @@ const GROUP_NAMES = {
   western: '洋食', asian: 'アジア・カレー', cafe: 'カフェ・パン・甘いもの', other: 'その他',
 };
 
+// ジャンルで探すときの検索語。書いていないものはラベルをそのまま使う
+const QUERY = {
+  麺: '麺類', かつ: 'とんかつ', 鍋: '鍋料理', '弁当・惣菜': '弁当', 中華: '中華料理', スペイン: 'スペイン料理',
+  メキシコ: 'メキシコ料理', 韓国: '韓国料理', タイ: 'タイ料理', ベトナム: 'ベトナム料理', パン: 'パン屋', ファスト: 'ファストフード',
+};
+
 // [アイコン, ラベル, 大分類, Google のタイプ名, 店名での判定]
 // 店名での判定は、Google の分類がないか「和食」のように大まかなときだけ、上から順に使う
 const GENRES = [
@@ -52,7 +58,9 @@ const GENRES = [
   // 大まかな分類。店名でもっと具体的に分かるなら、そちらを優先する
   ['🍴', '洋食', 'western', ['western_restaurant', 'european_restaurant', 'american_restaurant'], /洋食/],
   ['🍚', '和食', 'japanese', ['japanese_restaurant'], /割烹|懐石|和食|日本料理|小料理/],
-].map(([icon, label, group, types, name]) => ({ icon, label, group, color: COLOR[group], types, name }));
+].map(([icon, label, group, types, name]) => ({
+  icon, label, group, color: COLOR[group], types, name, query: QUERY[label] ?? label,
+}));
 
 const BROAD = new Set(['western_restaurant', 'european_restaurant', 'american_restaurant', 'japanese_restaurant']);
 const GENERIC = new Set(['restaurant', 'food', 'point_of_interest', 'establishment', 'meal_takeaway', 'meal_delivery']);

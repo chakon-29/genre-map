@@ -60,10 +60,12 @@
     position: absolute; width: 18px; height: 18px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%;
     background: #1a73e8; box-shadow: 0 0 0 8px rgba(26,115,232,.2), 0 1px 4px rgba(0,0,0,.4); pointer-events: none;
   }
-  #search {
+  #actions {
     display: none; position: fixed; left: 50%; translate: -50% 0; bottom: calc(32px + env(safe-area-inset-bottom)); z-index: 15;
+    gap: 6px;
   }
-  .live #search { display: block; }
+  .live #actions { display: flex; }
+  #actions .btn { padding: 0 14px; white-space: nowrap; }
 
   #status {
     position: fixed; top: calc(66px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 20;
@@ -88,6 +90,26 @@
     background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.3);
   }
   #card[hidden] { display: none; }
+  #photo { margin: -16px -18px 12px; }
+  #photo[hidden] { display: none; }
+  #photo img { display: block; width: 100%; height: 170px; object-fit: cover; border-radius: 14px 14px 0 0; background: #e9edf0; }
+  #photo figcaption { padding: 4px 18px 0; font-size: 12px; color: #5c636a; }
+  #photo figcaption a { font-size: 12px; color: inherit; }
+  #card.has-photo #close { background: #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  #picker {
+    width: min(480px, 100%); max-width: none; max-height: 80%; margin: auto auto 0; padding: 18px 18px calc(24px + env(safe-area-inset-bottom));
+    border: 0; border-radius: 16px 16px 0 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; color: inherit;
+  }
+  #picker::backdrop { background: rgba(0,0,0,.35); }
+  #picker h2 { margin: 0 52px 12px 0; font-size: 18px; line-height: 1.5; }
+  #picker h3 { margin: 16px 0 6px; font-size: 14px; }
+  #picker .close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: 0; background: none; font-size: 22px; cursor: pointer; }
+  .choices { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choice {
+    min-height: 40px; padding: 0 13px; border: 0; border-radius: 20px; background: var(--c, #24292e); color: #fff;
+    font-size: 14px; font-weight: 700; cursor: pointer;
+  }
+  .choice[aria-pressed="true"] { outline: 3px solid #24292e; outline-offset: 2px; }
   #card h2 { margin: 0 40px 6px 0; font-size: 18px; line-height: 1.4; }
   #card p { margin: 0 0 6px; font-size: 15px; }
   #card a { color: #1a5fb4; font-size: 15px; }
@@ -115,7 +137,10 @@
   </form>
 </div>
 <div id="status" role="status"></div>
-<button class="btn primary" id="search">お店を検索</button>
+<div id="actions">
+  <button class="btn" id="genre" aria-haspopup="dialog">ジャンル</button>
+  <button class="btn primary" id="search">お店を検索</button>
+</div>
 <button class="btn" id="locate" aria-label="現在地へ移動">
   <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><circle cx="11" cy="11" r="2" fill="currentColor"/><path d="M11 1v4M11 17v4M1 11h4M17 11h4"/></svg>
 </button>
@@ -126,15 +151,25 @@
 
 <section id="card" hidden>
   <button id="close" aria-label="閉じる">×</button>
+  <figure id="photo" hidden>
+    <img id="photo-img" alt="">
+    <figcaption>写真: <a id="photo-by" target="_blank" rel="noopener"></a></figcaption>
+  </figure>
   <h2 id="c-name"></h2>
   <p id="c-genre"></p>
   <p id="c-reviews"></p>
   <a id="c-link" target="_blank" rel="noopener">Google Mapで開く</a>
 </section>
 
+<dialog id="picker" aria-labelledby="picker-title">
+  <button class="close" aria-label="閉じる">×</button>
+  <h2 id="picker-title">探したいジャンル</h2>
+  <div id="picker-body"></div>
+</dialog>
+
 <script src="config.js"></script>
 <!-- genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
-<script src="genres.js?v=e1363d38"></script>
+<script src="genres.js?v=80e5d706"></script>
 <script>
 // ---------- 1. ピンの描画(サンプルと本番で共通) ----------
 const $ = id => document.getElementById(id);
@@ -191,16 +226,30 @@ async function select(shop, el) {
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
   $('c-reviews').textContent = '口コミ数を取得中…';
+  showPhoto(null);
   $('card').hidden = false;
-  let text;
   try {
-    const n = await shop.reviews();
-    text = `口コミ ${n ?? 0}件`;
+    const { reviews, photo } = await shop.details();
+    if (selectedPin !== el) return;
+    $('c-reviews').textContent = `口コミ ${reviews ?? 0}件`;
+    showPhoto(photo, shop.name);
   } catch (e) {
     console.error(e);
-    text = '口コミ数を取得できませんでした';
+    if (selectedPin === el) $('c-reviews').textContent = '口コミ数と写真を取得できませんでした';
   }
-  if (selectedPin === el) $('c-reviews').textContent = text;
+}
+
+// 写真には撮影者の名前を必ず添える(Google の規約)
+function showPhoto(photo, name) {
+  $('photo').hidden = !photo;
+  $('card').classList.toggle('has-photo', !!photo);
+  $('photo-img').removeAttribute('src');
+  if (!photo) return;
+  const by = photo.authorAttributions?.[0];
+  $('photo-img').src = photo.getURI({ maxWidth: 800, maxHeight: 600 });
+  $('photo-img').alt = `${name}の写真`;
+  $('photo-by').textContent = by?.displayName ?? 'Google Map';
+  if (by?.uri) $('photo-by').href = by.uri; else $('photo-by').removeAttribute('href');
 }
 
 function closeCard() {
@@ -222,7 +271,7 @@ const SAMPLE = [
 function startDemo() {
   setStatus('サンプル表示です(架空のお店)');
   const pins = SAMPLE.map(([name, type, px, py, n]) => {
-    const el = createPin({ name, genre: genreOf({ primaryType: type, name }), reviews: async () => n });
+    const el = createPin({ name, genre: genreOf({ primaryType: type, name }), details: async () => ({ reviews: n }) });
     $('demo').append(el);
     return { el, px, py };
   });
@@ -309,44 +358,104 @@ async function initMap() {
 // 1回の検索で返る件数は少ないので、画面を4分割して検索する(= APIを4回呼ぶ)
 function quadrants(bounds) {
   const ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
-  const h = (ne.lat() - sw.lat()) / 4, w = (ne.lng() - sw.lng()) / 4;
-  const midLat = (ne.lat() + sw.lat()) / 2;
-  const radius = Math.min(50000, Math.hypot(h * 111320, w * 111320 * Math.cos(midLat * Math.PI / 180)));
-  return [1, 3].flatMap(i => [1, 3].map(j => (
-    { center: { lat: sw.lat() + h * i, lng: sw.lng() + w * j }, radius })));
+  const h = (ne.lat() - sw.lat()) / 2, w = (ne.lng() - sw.lng()) / 2;
+  return [0, 1].flatMap(i => [0, 1].map(j => {
+    const south = sw.lat() + h * i, west = sw.lng() + w * j;
+    return { south, west, north: south + h, east: west + w };
+  }));
 }
+
+// 四角い範囲を囲む円
+function circleAround({ south, west, north, east }) {
+  const lat = (south + north) / 2, lng = (west + east) / 2;
+  const radius = Math.hypot((north - south) * 111320, (east - west) * 111320 * Math.cos(lat * Math.PI / 180)) / 2;
+  return { center: { lat, lng }, radius: Math.min(50000, radius) };
+}
+
+// 口コミ数と写真はここでは取らない(料金区分が上がるため、タップ時に取得)
+const FIELDS = ['id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI'];
 
 // 中にレストランがあるだけで検索に出てくる施設。先に除くと、その分お店が多く返る
 const NOT_FOOD = ['hotel', 'department_store', 'shopping_mall', 'movie_theater', 'tourist_attraction'];
+
+let genre = null; // 選んでいるジャンル。null ならすべて
+
+function findPlaces(area) {
+  if (genre) {
+    return Place.searchByText({
+      textQuery: genre.query, fields: FIELDS, locationRestriction: area, maxResultCount: 20, language: 'ja', region: 'jp',
+    });
+  }
+  return Place.searchNearby({
+    fields: FIELDS, locationRestriction: circleAround(area),
+    includedTypes: ['restaurant'], excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
+  });
+}
 
 async function search() {
   closeCard();
   $('search').disabled = true;
   setStatus('検索中…');
   try {
-    const results = await Promise.all(quadrants(map.getBounds()).map(area => Place.searchNearby({
-      // 口コミ数はここでは取らない(料金区分が上がるため、タップ時に取得)
-      fields: ['id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI'],
-      locationRestriction: area, includedTypes: ['restaurant'], excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
-    })));
+    const results = await Promise.all(quadrants(map.getBounds()).map(findPlaces));
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
     const shops = unique.map(p => ({
       name: p.displayName, location: p.location, url: p.googleMapsURI,
       genre: genreOf({
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
       }),
-      reviews: async () => {
-        await p.fetchFields({ fields: ['userRatingCount'] });
-        return p.userRatingCount;
+      details: async () => {
+        await p.fetchFields({ fields: ['userRatingCount', 'photos'] });
+        return { reviews: p.userRatingCount, photo: p.photos?.[0] };
       },
-    })).filter(s => s.genre);
+    })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
     overlay.setShops(shops);
-    setStatus(shops.length ? '' : 'お店が見つかりませんでした');
+    if (shops.length) return setStatus('');
+    collapse(false);
+    setStatus(genre
+      ? `この範囲に「${genre.label}」は見つかりませんでした。地図を広げるか、動かしてみてください`
+      : 'お店が見つかりませんでした');
   } catch (e) {
     showError(e);
   } finally {
     $('search').disabled = false;
   }
+}
+
+// ジャンルを選ぶと、今の範囲からそのジャンルのお店だけを探す
+function chooseGenre(next) {
+  genre = next;
+  userActed = true;
+  $('genre').textContent = genre ? `${genre.icon} ${genre.label}` : 'ジャンル';
+  $('genre').setAttribute('aria-label', `ジャンルを選ぶ(今は${genre ? genre.label : 'すべて'})`);
+  search();
+}
+
+function openPicker() {
+  const choice = (g, text) => {
+    const b = document.createElement('button');
+    b.className = 'choice';
+    if (g) b.style.setProperty('--c', g.color);
+    b.textContent = text;
+    b.setAttribute('aria-pressed', String(genre === g));
+    b.addEventListener('click', () => { $('picker').close(); chooseGenre(g); });
+    return b;
+  };
+  const row = buttons => {
+    const div = document.createElement('div');
+    div.className = 'choices';
+    div.append(...buttons);
+    return div;
+  };
+  const parts = [row([choice(null, 'すべて')])];
+  for (const [group, name] of Object.entries(GROUP_NAMES)) {
+    const h = document.createElement('h3');
+    h.textContent = name;
+    parts.push(h, row(GENRES.filter(g => g.group === group).map(g => choice(g, `${g.icon} ${g.label}`))));
+  }
+  $('picker-body').replaceChildren(...parts);
+  $('picker').showModal();
+  $('picker').scrollTop = 0;
 }
 
 // 現在地は地図を動かすためだけに使い、保存も送信もしない
@@ -390,8 +499,11 @@ async function locate() {
 
 // 駅名・地名の場所へ移動する(お店の検索はしない)
 async function goTo(text) {
-  if (GENRES.some(g => g.label === text || g.name?.exec(text)?.[0] === text)) {
-    return setStatus(`ここは場所を入れる欄です。「${text}」を探すには、場所を決めて「お店を検索」を押し、ピンを見てください`);
+  // 「ラーメン」のように料理名が入ったら、今の範囲でそのジャンルを探す
+  const asGenre = GENRES.find(g => g.label === text || g.name?.exec(text)?.[0] === text);
+  if (asGenre) {
+    $('place').value = '';
+    return chooseGenre(asGenre);
   }
   setStatus(`「${text}」を探しています…`);
   try {
@@ -431,7 +543,12 @@ for (const id of ['bar', 'status']) {
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 $('close').addEventListener('click', closeCard);
+$('photo-img').addEventListener('error', () => { if ($('photo-img').getAttribute('src')) showPhoto(null); });
 $('search').addEventListener('click', () => { userActed = true; search(); });
+$('genre').addEventListener('click', openPicker);
+$('picker').addEventListener('click', e => { // × か、外側を押したら閉じる
+  if (e.target === $('picker') || e.target.closest('.close')) $('picker').close();
+});
 $('locate').addEventListener('click', locate);
 $('goto').addEventListener('submit', e => {
   e.preventDefault();
