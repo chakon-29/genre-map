@@ -123,21 +123,7 @@
 <script src="config.js"></script>
 <script src="genres.js"></script>
 <script>
-// ---------- 1. ジャンルの判定(一覧は genres.js) ----------
-const GENERIC = new Set(['restaurant', 'food', 'point_of_interest', 'establishment', 'meal_takeaway', 'meal_delivery']);
-
-function genreOf(primaryType, types = [], displayName = '') {
-  // 主タイプを優先。大まかなら types から具体的なものを探す
-  const byPrimary = GENRES.find(g => g.types.includes(primaryType));
-  if (byPrimary) return byPrimary;
-  if (primaryType && !GENERIC.has(primaryType) && displayName) {
-    return { icon: '🍽', label: displayName, color: COLOR.other };
-  }
-  return GENRES.find(g => g.types.some(t => types.includes(t)))
-    || { icon: '❔', label: 'ジャンル不明', color: COLOR.other };
-}
-
-// ---------- 2. ピンの描画(サンプルと本番で共通) ----------
+// ---------- 1. ピンの描画(サンプルと本番で共通) ----------
 const $ = id => document.getElementById(id);
 let selectedPin = null;
 
@@ -204,7 +190,7 @@ function closeCard() {
   selectedPin = null;
 }
 
-// ---------- 3. サンプル表示(APIキーなし。店はすべて架空) ----------
+// ---------- 2. サンプル表示(APIキーなし。店はすべて架空) ----------
 const SAMPLE = [
   ['らーめん 見本亭', 'ramen_restaurant', 24, 27, 412], ['焼肉 サンプル', 'yakiniku_restaurant', 66, 24, 188],
   ['鮨 かくう', 'sushi_restaurant', 46, 35, 96], ['中華 ためし軒', 'chinese_restaurant', 76, 40, 254],
@@ -217,7 +203,7 @@ const SAMPLE = [
 function startDemo() {
   setStatus('サンプル表示です(架空のお店)');
   const pins = SAMPLE.map(([name, type, px, py, n]) => {
-    const el = createPin({ name, genre: genreOf(type), reviews: async () => n });
+    const el = createPin({ name, genre: genreOf({ primaryType: type, name }), reviews: async () => n });
     $('demo').append(el);
     return { el, px, py };
   });
@@ -228,7 +214,7 @@ function startDemo() {
   $('demo').addEventListener('click', closeCard);
 }
 
-// ---------- 4. 本番表示(Google Maps + Places API New) ----------
+// ---------- 3. 本番表示(Google Maps + Places API New) ----------
 let map, overlay, Place;
 
 function startLive(key) {
@@ -297,6 +283,9 @@ function quadrants(bounds) {
     { center: { lat: sw.lat() + h * i, lng: sw.lng() + w * j }, radius })));
 }
 
+// 中にレストランがあるだけで検索に出てくる施設。先に除くと、その分お店が多く返る
+const NOT_FOOD = ['hotel', 'department_store', 'shopping_mall', 'movie_theater', 'tourist_attraction'];
+
 async function search() {
   closeCard();
   $('search').disabled = true;
@@ -305,17 +294,19 @@ async function search() {
     const results = await Promise.all(quadrants(map.getBounds()).map(area => Place.searchNearby({
       // 口コミ数はここでは取らない(料金区分が上がるため、タップ時に取得)
       fields: ['id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI'],
-      locationRestriction: area, includedTypes: ['restaurant'], maxResultCount: 20,
+      locationRestriction: area, includedTypes: ['restaurant'], excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
     })));
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
     const shops = unique.map(p => ({
       name: p.displayName, location: p.location, url: p.googleMapsURI,
-      genre: genreOf(p.primaryType, p.types ?? [], p.primaryTypeDisplayName ?? ''),
+      genre: genreOf({
+        primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
+      }),
       reviews: async () => {
         await p.fetchFields({ fields: ['userRatingCount'] });
         return p.userRatingCount;
       },
-    }));
+    })).filter(s => s.genre);
     overlay.setShops(shops);
     setStatus(shops.length ? '' : 'お店が見つかりませんでした');
   } catch (e) {
@@ -327,12 +318,15 @@ async function search() {
 
 // 駅名・地名の場所へ移動する(お店の検索はしない)
 async function goTo(text) {
+  if (GENRES.some(g => g.label === text || g.name?.exec(text)?.[0] === text)) {
+    return setStatus(`ここは場所を入れる欄です。「${text}」を探すには、場所を決めて「お店を検索」を押し、ピンを見てください`);
+  }
   setStatus(`「${text}」を探しています…`);
   try {
     const { places } = await Place.searchByText({
       textQuery: text, fields: ['location'], region: 'jp', maxResultCount: 1,
     });
-    if (!places.length) return setStatus(`「${text}」は見つかりませんでした`);
+    if (!places.length) return setStatus(`「${text}」という場所は見つかりませんでした。駅名や地名を入れてください`);
     closeCard();
     map.setZoom(16);
     map.setCenter(places[0].location);
@@ -342,7 +336,7 @@ async function goTo(text) {
   }
 }
 
-// ---------- 5. 共通・起動 ----------
+// ---------- 4. 共通・起動 ----------
 function setStatus(t) { $('status').textContent = t; }
 function showError(e) { console.error(e); collapse(false); setStatus(`エラー: ${e.message}`); }
 
