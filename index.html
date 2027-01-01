@@ -72,6 +72,13 @@
   }
   #genre { display: none; justify-content: space-between; align-items: center; width: 100%; max-width: 464px; padding: 0 16px; font-size: 16px; font-weight: 400; }
   .live #genre { display: flex; }
+  #time {
+    display: none; align-items: center; gap: 6px; width: 100%; max-width: 464px; height: 44px; padding: 0 16px;
+    border-radius: 22px; background: #fff; font-size: 16px; box-shadow: 0 1px 5px rgba(0,0,0,.3);
+  }
+  .live #time { display: flex; }
+  #time select { height: 40px; min-width: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  #time select:disabled { visibility: hidden; }
   #actions {
     display: none; position: fixed; left: 50%; translate: -50% 0; bottom: calc(32px + env(safe-area-inset-bottom)); z-index: 15;
     gap: 6px;
@@ -85,11 +92,11 @@
     background: rgba(36,41,46,.88); color: #fff; font-size: 13px; line-height: 1.4;
   }
   #status:empty { display: none; }
-  .live #status { top: calc(118px + env(safe-area-inset-top)); }
+  .live #status { top: calc(170px + env(safe-area-inset-top)); }
 
   /* 地図を動かすか、上にスワイプすると検索まわりを隠す */
   #bar, #status { touch-action: none; transition: translate .2s, opacity .2s, visibility .2s; }
-  .collapsed #bar, .collapsed #status { translate: 0 -180px; opacity: 0; visibility: hidden; }
+  .collapsed #bar, .collapsed #status { translate: 0 -240px; opacity: 0; visibility: hidden; }
   #open {
     display: none; position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 20;
     width: 44px; height: 44px; padding: 0; border-radius: 50%; align-items: center; justify-content: center;
@@ -163,6 +170,12 @@
     <button class="btn">移動</button>
   </form>
   <button class="btn" id="genre" aria-haspopup="dialog"><span id="genre-name">ジャンル: すべて</span><span aria-hidden="true">▾</span></button>
+  <div id="time" role="group" aria-label="営業時間で絞り込む">
+    <span>時間:</span>
+    <select id="from" aria-label="何時から"></select>
+    <span id="tilde" hidden>〜</span>
+    <select id="to" aria-label="何時まで" disabled></select>
+  </div>
 </div>
 <div id="status" role="status"></div>
 <div id="actions">
@@ -210,7 +223,7 @@ let selectedPin = null;
 
 function createPin(shop) {
   const el = document.createElement('button');
-  const closed = shop.hours?.open === false;
+  const closed = !timeRange && shop.hours?.open === false; // 時間を指定したら、その時間に開いている店だけなので灰色にしない
   el.className = closed ? 'pin closed' : 'pin';
   el.style.setProperty('--c', shop.genre.color);
   el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 営業時間外' : ''}`);
@@ -257,7 +270,8 @@ function select(shop, el) {
   $('c-genre').replaceChildren(iconOf(shop.genre), ` ${shop.genre.label}`);
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
-  $('c-hours').textContent = shop.hours?.text ?? '';
+  const now = shop.hours?.text ?? '';
+  $('c-hours').textContent = timeRange ? `${rangeText(shop)}は営業。今は${now}` : now;
   $('c-reviews').textContent = `口コミ ${shop.reviews ?? 0}件`;
   showPhotos(shop.photos ?? [], shop.name);
   $('card').hidden = false;
@@ -472,27 +486,113 @@ const NOT_FOOD = ['hotel', 'department_store', 'shopping_mall', 'movie_theater',
 
 const WEEK = 7 * 24 * 60;
 
-// 営業中かどうか。営業時間が登録されていなければ null
-function hoursOf({ businessStatus, currentOpeningHours, utcOffsetMinutes }, now = new Date()) {
-  if (businessStatus === 'CLOSED_TEMPORARILY') return { open: false, text: '臨時休業中' };
-  const periods = currentOpeningHours?.periods;
-  if (!periods) return null;
+// お店の現地時間を「日曜0時からの分」で返す
+function minuteOfWeek({ utcOffsetMinutes }, now = new Date()) {
   const local = new Date(now.getTime() + (utcOffsetMinutes ?? 540) * 60000);
-  const today = local.getUTCDay();
-  const minutes = p => (p.day * 24 + p.hour) * 60 + p.minute; // 日曜0時からの分
-  const at = today * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
-  const until = m => (m - at + WEEK) % WEEK;
-  const clock = p => `${p.hour}:${String(p.minute).padStart(2, '0')}`;
+  return (local.getUTCDay() * 24 + local.getUTCHours()) * 60 + local.getUTCMinutes();
+}
+const pointMinutes = p => (p.day * 24 + p.hour) * 60 + p.minute;
+
+// 時刻 at を含む営業時間が終わるまでの分数。閉まっていれば 0
+function openFor(periods, at) {
   for (const { open, close } of periods) {
-    if (!close) return { open: true, text: '24時間営業' };
-    const length = (minutes(close) - minutes(open) + WEEK) % WEEK;
-    if ((at - minutes(open) + WEEK) % WEEK < length) return { open: true, text: `営業中(${clock(close)}まで)` };
+    if (!close) return Infinity; // 24時間営業
+    const length = (pointMinutes(close) - pointMinutes(open) + WEEK) % WEEK;
+    const passed = (at - pointMinutes(open) + WEEK) % WEEK;
+    if (passed < length) return length - passed;
   }
-  const next = periods.map(p => p.open).sort((a, b) => until(minutes(a)) - until(minutes(b)))[0];
+  return 0;
+}
+
+// 営業中かどうか。営業時間が登録されていなければ null
+function hoursOf(place, now = new Date()) {
+  if (place.businessStatus === 'CLOSED_TEMPORARILY') return { open: false, text: '臨時休業中' };
+  const periods = place.currentOpeningHours?.periods;
+  if (!periods) return null;
+  const at = minuteOfWeek(place, now), today = Math.floor(at / 1440);
+  const left = openFor(periods, at);
+  if (left === Infinity) return { open: true, text: '24時間営業' };
+  if (left) return { open: true, text: `営業中(${clock((at + left) % 1440)}まで)` };
+  const until = p => (pointMinutes(p) - at + WEEK) % WEEK;
+  const next = periods.map(p => p.open).sort((a, b) => until(a) - until(b))[0];
   if (!next) return { open: false, text: '営業時間外' };
   const days = (next.day - today + 7) % 7;
-  const day = days === 0 && minutes(next) > at ? '' : days === 1 ? '明日 ' : `${'日月火水木金土'[next.day]}曜 `;
-  return { open: false, text: `営業時間外(次は${day}${clock(next)}から)` };
+  const day = days === 0 && pointMinutes(next) > at ? '' : days === 1 ? '明日 ' : `${'日月火水木金土'[next.day]}曜 `;
+  return { open: false, text: `営業時間外(次は${day}${clock(pointMinutes(next) % 1440)}から)` };
+}
+
+const clock = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
+
+let timeRange = null; // { from, to } 0時からの分。to は翌日にまたがると 1440 を超える
+let found = null;     // 最後に検索したお店(時間で絞り込む前)
+
+// 指定した時間帯が今日のものか、もう過ぎていて明日のものか
+function rangeDay(place, now) {
+  return timeRange.to <= minuteOfWeek(place, now) % 1440 ? 1 : 0;
+}
+
+function rangeText({ place }, now = new Date()) {
+  const to = timeRange.to;
+  return `${rangeDay(place, now) ? '明日' : '今日'}${clock(timeRange.from)}〜${to > 1440 ? '翌' : ''}${to === 1440 ? '24:00' : clock(to % 1440)}`;
+}
+
+// 指定した時間帯を通してずっと開いているか。営業時間が分からない店は含めない
+function opensThroughRange(place, now = new Date()) {
+  const periods = place.currentOpeningHours?.periods;
+  if (!periods || place.businessStatus === 'CLOSED_TEMPORARILY') return false;
+  const midnight = Math.floor(minuteOfWeek(place, now) / 1440) * 1440;
+  let at = midnight + rangeDay(place, now) * 1440 + timeRange.from;
+  const end = at + timeRange.to - timeRange.from;
+  while (at < end) { // 日付の変わり目で区切られた営業時間もつなげて見る
+    const left = openFor(periods, at % WEEK);
+    if (!left) return false;
+    at += left;
+  }
+  return true;
+}
+
+// 検索したお店を、時間の指定に合わせて地図に出す(API は使わない)
+function showFound() {
+  closeCard();
+  const shops = timeRange ? found.filter(s => opensThroughRange(s.place)) : [...found];
+  // 営業中のお店を先に並べて、文字を優先して出す
+  if (!timeRange) shops.sort((a, b) => (a.hours?.open === false) - (b.hours?.open === false));
+  overlay.setShops(shops);
+  if (shops.length) return setStatus('');
+  collapse(false);
+  const what = genre ? `「${genre.label}」` : 'お店';
+  setStatus(found.length
+    ? `${rangeText(found[0])}に開いている${what}は、この範囲にありません`
+    : `この範囲に${what}は見つかりませんでした。地図を広げるか、動かしてみてください`);
+}
+
+function setupTimeSelects() {
+  const option = (value, text) => new Option(text, value);
+  $('from').append(option('', '指定なし'));
+  for (let m = 0; m < 1440; m += 30) $('from').append(option(m, clock(m)));
+  const fillTo = from => {
+    $('to').replaceChildren();
+    for (let m = from + 30; m < from + 1440; m += 30) {
+      $('to').append(option(m, m === 1440 ? '24:00' : m > 1440 ? `翌${clock(m % 1440)}` : clock(m)));
+    }
+  };
+  const apply = () => {
+    timeRange = $('from').value === '' ? null : { from: Number($('from').value), to: Number($('to').value) };
+    if (found) showFound();
+  };
+  $('from').addEventListener('change', () => {
+    const on = $('from').value !== '';
+    $('to').disabled = !on;
+    $('tilde').hidden = !on;
+    if (on) {
+      const from = Number($('from').value);
+      const length = timeRange ? timeRange.to - timeRange.from : 60; // 長さを保つ。最初は1時間
+      fillTo(from);
+      $('to').value = from + length;
+    }
+    apply();
+  });
+  $('to').addEventListener('change', apply);
 }
 
 let genre = null; // 選んでいるジャンル。null ならすべて
@@ -530,16 +630,10 @@ async function search() {
       genre: genreOf({
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
       }),
-      hours: hoursOf(p), reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS),
+      hours: hoursOf(p), place: p, reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS),
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
-    // 営業中のお店を先に並べて、文字を優先して出す
-    shops.sort((a, b) => (a.hours?.open === false) - (b.hours?.open === false));
-    overlay.setShops(shops);
-    if (shops.length) return setStatus('');
-    collapse(false);
-    setStatus(genre
-      ? `この範囲に「${genre.label}」は見つかりませんでした。地図を広げるか、動かしてみてください`
-      : 'お店が見つかりませんでした');
+    found = shops;
+    showFound();
   } catch (e) {
     if (id === searchId) showError(e);
   } finally {
@@ -704,6 +798,7 @@ $('strip').addEventListener('scroll', updateCount, { passive: true });
 $('prev').addEventListener('click', () => turnPhoto(-1));
 $('next').addEventListener('click', () => turnPhoto(1));
 $('search').addEventListener('click', searchWithConditions);
+setupTimeSelects();
 $('genre').addEventListener('click', openPicker);
 $('picker').addEventListener('click', e => { // × か、外側を押したら閉じる
   if (e.target === $('picker') || e.target.closest('.close')) $('picker').close();
