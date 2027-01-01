@@ -44,7 +44,9 @@
   }
   .btn:disabled { color: #6b7280; }
   .btn.primary { background: #24292e; color: #fff; }
+  /* Google の著作権表示に重ならない高さに置く */
   #help {
+    position: fixed; right: 12px; bottom: calc(32px + env(safe-area-inset-bottom)); z-index: 15;
     display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; border-radius: 50%;
     font-size: 20px; font-weight: 700; text-decoration: none;
   }
@@ -101,9 +103,9 @@
     <button class="btn">移動</button>
   </form>
   <button class="btn primary" id="search">このエリアを検索</button>
-  <a class="btn" id="help" href="guide.html" aria-label="使い方">?</a>
 </div>
 <div id="status" role="status"></div>
+<a class="btn" id="help" href="guide.html" target="_blank" rel="opener" aria-label="使い方(別タブで開く)">?</a>
 <button class="btn" id="open" aria-label="検索を開く">
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l5 5"/></svg>
 </button>
@@ -117,46 +119,9 @@
 </section>
 
 <script src="config.js"></script>
+<script src="genres.js"></script>
 <script>
-// ---------- 1. ジャンル定義:ここを変えると分類や見た目が変わる ----------
-// 色は大分類(肉・魚・麺…)、ラベルは細かいジャンル
-const COLOR = {
-  meat: '#b3261e', fish: '#1463a5', noodle: '#9a5b00', japanese: '#4d6b1f',
-  chinese: '#a12a5e', western: '#6a3fa0', asian: '#00705f', cafe: '#75513a', other: '#5c636a',
-};
-const GENRES = [
-  // [アイコン, ラベル, 大分類, Google のタイプ名]
-  ['🥩', '焼肉', 'meat', ['yakiniku_restaurant', 'korean_barbecue_restaurant', 'barbecue_restaurant']],
-  ['🥩', 'ステーキ', 'meat', ['steak_house']],
-  ['🍗', '焼き鳥', 'meat', ['yakitori_restaurant']],
-  ['🍗', '鶏料理', 'meat', ['chicken_restaurant', 'chicken_wings_restaurant']],
-  ['🐷', 'とんかつ', 'meat', ['tonkatsu_restaurant']],
-  ['🍔', 'バーガー', 'meat', ['hamburger_restaurant']],
-  ['🍣', '寿司', 'fish', ['sushi_restaurant']],
-  ['🐟', '魚料理', 'fish', ['seafood_restaurant', 'oyster_bar_restaurant']],
-  ['🍜', 'ラーメン', 'noodle', ['ramen_restaurant']],
-  ['🍜', '麺', 'noodle', ['noodle_shop', 'chinese_noodle_restaurant']],
-  ['🍛', 'カレー', 'asian', ['japanese_curry_restaurant', 'indian_restaurant', 'north_indian_restaurant', 'south_indian_restaurant']],
-  ['🏮', '居酒屋', 'japanese', ['japanese_izakaya_restaurant']],
-  ['🍲', '鍋', 'japanese', ['hot_pot_restaurant']],
-  ['🥟', '中華', 'chinese', ['chinese_restaurant', 'cantonese_restaurant', 'dumpling_restaurant', 'dim_sum_restaurant', 'taiwanese_restaurant']],
-  ['🍕', 'ピザ', 'western', ['pizza_restaurant']],
-  ['🍝', 'イタリアン', 'western', ['italian_restaurant']],
-  ['🍷', 'フレンチ', 'western', ['french_restaurant', 'bistro']],
-  ['🥘', 'スペイン', 'western', ['spanish_restaurant', 'tapas_restaurant']],
-  ['🌶', '韓国', 'asian', ['korean_restaurant']],
-  ['🍤', 'タイ', 'asian', ['thai_restaurant']],
-  ['🍜', 'ベトナム', 'asian', ['vietnamese_restaurant']],
-  ['☕', 'カフェ', 'cafe', ['cafe', 'coffee_shop', 'tea_house']],
-  ['🥐', 'パン', 'cafe', ['bakery', 'sandwich_shop', 'bagel_shop']],
-  ['🍺', 'バー', 'other', ['bar', 'pub', 'wine_bar', 'cocktail_bar']],
-  ['🍟', 'ファスト', 'other', ['fast_food_restaurant']],
-  ['🍳', 'ファミレス', 'western', ['family_restaurant']],
-  // 大まかなタイプは最後に置き、具体的なものを優先する
-  ['🍴', '洋食', 'western', ['western_restaurant']],
-  ['🍚', '和食', 'japanese', ['japanese_restaurant']],
-].map(([icon, label, group, types]) => ({ icon, label, color: COLOR[group], types }));
-
+// ---------- 1. ジャンルの判定(一覧は genres.js) ----------
 const GENERIC = new Set(['restaurant', 'food', 'point_of_interest', 'establishment', 'meal_takeaway', 'meal_delivery']);
 
 function genreOf(primaryType, types = [], displayName = '') {

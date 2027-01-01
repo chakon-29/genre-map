@@ -25,6 +25,9 @@
   .key.light { background: #fff; color: #24292e; box-shadow: inset 0 0 0 1px #8b949e; }
   dt { margin-top: 14px; font-weight: 700; }
   dd { margin: 2px 0 0; }
+  h3 { margin: 16px 0 0; font-size: 15px; }
+  h3 + .pins { margin-top: 6px; }
+  a { color: #1a5fb4; }
   .back {
     display: block; margin-top: 32px; padding: 12px; border-radius: 24px; background: #24292e; color: #fff;
     text-align: center; text-decoration: none; font-weight: 600;
@@ -62,11 +65,37 @@
   <dd>Googleにジャンルが登録されていないお店です。タップして店名を確かめてください。</dd>
 </dl>
 
+<h2>直してほしいところがあれば教えてください</h2>
+<p>使いにくいところや、ほしい機能を送ってください。<br><a href="https://github.com/chakon-29/genre-map/issues/new" target="_blank" rel="noopener">問い合わせを書く</a>（GitHubのアカウントが必要です。内容は公開されるので、個人情報は書かないでください）</p>
+
+<h2>ジャンル一覧</h2>
+<p>下にないジャンルは、灰色のピンにGoogleでの分類名がそのまま出ます。</p>
+<div id="genres"></div>
+
 <a class="back" href="./">地図に戻る</a>
+<script src="genres.js"></script>
 <script>
-  // アプリから来たときは「戻る」にして、見ていた場所をなるべく保つ
+  for (const [group, name] of Object.entries(GROUP_NAMES)) {
+    const h = document.createElement('h3');
+    h.textContent = name;
+    const box = document.createElement('div');
+    box.className = 'pins';
+    for (const g of GENRES.filter(g => g.group === group)) {
+      const pin = document.createElement('span');
+      pin.className = 'pin';
+      pin.style.setProperty('--c', g.color);
+      pin.textContent = `${g.icon} ${g.label}`;
+      box.append(pin);
+    }
+    document.getElementById('genres').append(h, box);
+  }
+
+  // 別タブで開かれたときは、このタブを閉じて元の地図に戻る
   document.querySelector('.back').addEventListener('click', e => {
-    if (history.length > 1 && document.referrer.startsWith(location.origin)) { e.preventDefault(); history.back(); }
+    if (!window.opener) return;
+    e.preventDefault();
+    window.close();
+    setTimeout(() => { location.href = './'; }, 500); // 閉じられなかった場合
   });
 </script>
 </body>
