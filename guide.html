@@ -24,8 +24,21 @@
   .pin.icon { width: 32px; padding: 0; justify-content: center; font-size: 16px; }
   .key { display: inline-block; padding: 1px 12px; border-radius: 14px; background: #24292e; color: #fff; font-size: 14px; font-weight: 600; }
   .key.light { background: #fff; color: #24292e; box-shadow: inset 0 0 0 1px #8b949e; }
-  dt { margin-top: 14px; font-weight: 700; }
-  dd { margin: 2px 0 0; }
+  .pin.closed { background: #e4e5e7; color: #6b7178; }
+  .steps { margin: 20px 0; padding: 0; list-style: none; counter-reset: step; }
+  .steps li { position: relative; margin: 0 0 16px; padding-left: 42px; counter-increment: step; }
+  .steps li::before {
+    content: counter(step); position: absolute; left: 0; top: 1px; width: 28px; height: 28px; border-radius: 50%;
+    background: #e9edf0; font-size: 15px; font-weight: 700; line-height: 28px; text-align: center;
+  }
+  details { border-top: 1px solid #d8dee4; }
+  details:last-of-type { border-bottom: 1px solid #d8dee4; }
+  details[open] { padding-bottom: 8px; }
+  summary { display: flex; justify-content: space-between; align-items: center; min-height: 48px; padding: 8px 2px; font-weight: 600; line-height: 1.5; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: '＋'; color: #57606a; }
+  details[open] summary::after { content: '−'; }
+  .ask { margin-top: 24px; }
   h3 { margin: 16px 0 0; font-size: 15px; }
   h3 + .pins { margin-top: 6px; }
   a { color: #1a5fb4; }
@@ -44,64 +57,72 @@
 <h1>ジャンルマップの使い方</h1>
 <p>お店のジャンルが、地図を見ただけで分かります。</p>
 
-<h2>1. 条件を決める</h2>
-<p>開くと、今いる場所の周辺の地図が出ます。位置情報を許可しなければ、東京駅の周辺から始まります。お店は、下のボタンを押すと出ます。</p>
-<p><strong>場所</strong><br>上の欄に駅名や地名を入れます。地図を指で動かしてもかまいません。<span class="key light">移動</span> を押すと、先に地図だけ動かせます。右下の照準のボタンで現在地に戻ります。その上のボタンで航空写真に切り替えられます。</p>
-<p><strong>ジャンル</strong><br>食べたいものが決まっていたら選びます。決まっていなければ「すべて」のままで大丈夫です。場所の欄に「ラーメン」のように入れても選べます。</p>
-<p><strong>時間</strong><br>何時から何時までかを選ぶと、その間ずっと開いているお店だけが出ます。今日の時間で、もう過ぎていれば明日として調べます。営業時間が登録されていないお店は出ません。</p>
-<p>場所、ジャンル、時間は、どれか1つだけでも、組み合わせても使えます。</p>
+<ol class="steps">
+  <li><strong>条件を選ぶ</strong><br>場所、ジャンル、時間。どれか1つでも、何も選ばなくても大丈夫です。</li>
+  <li><strong><span class="key">お店を検索</span> を押す</strong><br>地図を動かしたら、もう一度押します。</li>
+  <li><strong>気になるピンをタップする</strong><br>写真、評価、口コミ、営業時間が見られます。</li>
+</ol>
 
-<h2>2. 下のボタンで検索する</h2>
-<p><span class="key">お店を検索</span> を押すと、条件に合うお店が出ます。ジャンルを選んでいると、ボタンは「ラーメンを検索」のように変わります。場所やジャンルを変えたら、もう一度押してください。時間は、選ぶとすぐに絞り込まれます。</p>
-<p>上の欄は、地図を動かすか上にスワイプすると隠れます。右上の虫めがねを押すと戻ります。</p>
-
-<h2>3. ピンでジャンルを見る</h2>
-<p>色はおおまかな種類です。赤は肉、青は魚、黄土色は麺です。ほかの色は、<a href="#list">一番下の一覧</a>にあります。</p>
 <div class="pins">
   <span class="pin" style="--c:#b3261e">🍖 焼肉</span>
   <span class="pin" style="--c:#1463a5">🍣 寿司</span>
   <span class="pin" style="--c:#9a5b00">🍜 ラーメン</span>
+  <span class="pin closed">🍜 ラーメン</span>
 </div>
-<p>薄い灰色のピンは、<strong>今は営業時間外</strong>のお店です。営業時間が登録されていないお店は、色が付いたままになります。時間を指定しているときは、その時間に開いているお店だけが、色付きで出ます。</p>
-<p>お店が密集していると、アイコンだけになります。地図を拡大すると文字が出ます。</p>
+<p>赤は肉、青は魚、黄土色は麺です。薄い灰色は、営業時間外のお店です。</p>
 
-<h2>4. 気になったらタップする</h2>
-<p>写真、評価、営業時間、口コミなどが出ます。上下に動かすと続きが見られます。現在地が分かるときは、徒歩の目安も出ます（直線距離からの計算なので、実際と違うことがあります）。</p>
-<p><span class="key light">共有</span> で友達に送れます。道案内を見たいときは「マップで開く」からGoogle Mapへ移ってください。上のつまみを下に引くか × で閉じます。</p>
-
-<h2>困ったとき</h2>
-<dl>
-  <dt>お店が出ない</dt>
-  <dd>地図を開いたり動かしたりしただけでは出ません。下の <span class="key">お店を検索</span> を押してください。</dd>
-  <dt>現在地に移動できない（iPhone）</dt>
-  <dd>位置情報が許可されていないことが多いです。次の2つを確かめてから、ページを開き直してください。<br>
+<h2>困ったとき・くわしく</h2>
+<details>
+<summary>お店が出ない</summary>
+<p>地図を開いたり動かしたりしただけでは出ません。<span class="key">お店を検索</span> を押してください。</p>
+<p>知っているお店が出ないときは、拡大してからもう一度検索すると出やすくなります。一度に出せる数に限りがあるためです。</p>
+</details>
+<details>
+<summary>時間を選んだときに出るお店</summary>
+<p>選んだ時間の間、ずっと開いているお店だけが出ます。もう過ぎた時間なら、明日として調べます。営業時間が登録されていないお店は出ません。</p>
+</details>
+<details>
+<summary>ピンの見かた</summary>
+<p>お店が密集していると、アイコンだけになります。拡大すると文字が出ます。</p>
+<p><span class="pin icon" style="--c:#5c636a">❔</span> は、ジャンルが分からなかったお店です。</p>
+<p>営業時間が登録されていないお店は、灰色にならず、色が付いたままです。</p>
+</details>
+<details>
+<summary>画面のボタン</summary>
+<p>右下は上から、航空写真への切り替え、現在地への移動、この使い方です。</p>
+<p>上の欄は、地図を動かすと隠れます。右上の虫めがねで戻ります。</p>
+<p>道案内は、お店の詳細の「マップで開く」からGoogle Mapで見られます。</p>
+</details>
+<details>
+<summary>現在地に移動できない（iPhone）</summary>
+<p>位置情報が許可されていないことが多いです。次の2つを確かめてから、ページを開き直してください。<br>
   1. 「設定」→「プライバシーとセキュリティ」→「位置情報サービス」をオンにし、一覧の「SafariのWebサイト」（Chromeなら「Chrome」）を「使用中のみ」か「次回または共有時に確認」にする<br>
-  2. Safariなら、アドレス欄の左のボタン →「…」→「Webサイトの設定」→「位置情報」を「確認」か「許可」にする</dd>
-  <dt>位置情報は何に使われる？</dt>
-  <dd>地図を現在地に動かすためだけに使い、このアプリでは保存しません。ただし、お店を探すために、見ている地図の範囲がGoogleに送られます。許可しなくても、駅名や地名で使えます。</dd>
-  <dt>知っているお店が出てこない</dt>
-  <dd>一度に出せる数に限りがあります。拡大してから、もう一度検索すると出やすくなります。時間やジャンルを指定したままになっていないかも確かめてください。</dd>
-  <dt><span class="pin icon" style="--c:#5c636a">❔</span> は何？</dt>
-  <dd>Googleの情報や店名から、ジャンルが分からなかったお店です。タップして店名を確かめてください。</dd>
-</dl>
-
-<h2>直してほしいところがあれば教えてください</h2>
-<p>使いにくいところや、ほしい機能を送ってください。<br><a href="https://docs.google.com/forms/d/e/1FAIpQLSfHic4erm7VLHIuvpfzuXvnv1zCSYI1cxjcbjArmGtw-WHwvg/viewform" target="_blank" rel="noopener">問い合わせフォームを開く</a></p>
-
-<h2 id="limit">補足: 検索できる回数</h2>
+  2. Safariなら、アドレス欄の左のボタン →「…」→「Webサイトの設定」→「位置情報」を「確認」か「許可」にする</p>
+</details>
+<details>
+<summary>位置情報は何に使われる？</summary>
+<p>地図を現在地に動かすためだけに使い、このアプリでは保存しません。ただし、お店を探すために、見ている地図の範囲がGoogleに送られます。許可しなくても、駅名や地名で使えます。</p>
+<p>徒歩の目安は、現在地からの直線距離で計算しています。実際と違うことがあります。</p>
+</details>
+<details id="limit">
+<summary>検索できる回数</summary>
 <div id="left"><p>回数を確認しています…</p></div>
-<p>お店の情報はGoogleから取り寄せていて、無料で使える回数が毎月決まっています。お金をかけずに続けるため、使う人みんなで分け合う形です。</p>
+<p>お店の情報はGoogleから取り寄せていて、無料で使える回数が毎月決まっています。使う人みんなで分け合う形です。</p>
 <table>
   <tr><th></th><th>Googleの無料枠</th><th>このアプリでは</th></tr>
   <tr><td>「すべて」で検索</td><td>月1,000回</td><td>月に約250回</td></tr>
   <tr><td>ジャンルを選んで検索</td><td>月1,000回</td><td>月に約250回</td></tr>
   <tr><td>お店の詳細を開く</td><td>月10,000回</td><td>月に約10,000店</td></tr>
 </table>
-<p>検索は、広い範囲のお店を出すために、1回でGoogleに4回問い合わせています。地図を開いたり動かしたりするだけなら、検索の回数は減りません。時間の絞り込みでも減りません。</p>
-
-<h2 id="list">ジャンル一覧</h2>
-<p>下にない国の料理は国旗で、それ以外は灰色のピンで、Googleでの分類名がそのまま出ます。一部は店名から判断しているので、実際と違うことがあります。</p>
+<p>1回の検索で、Googleに4回問い合わせています。地図を開いたり動かしたりするだけなら減りません。時間の絞り込みでも減りません。</p>
+</details>
+<details id="list">
+<summary>ジャンル一覧</summary>
+<p>ここにない国の料理は国旗で、それ以外は灰色のピンで出ます。一部は店名から判断しているので、実際と違うことがあります。</p>
 <div id="genres"></div>
+</details>
+
+<p class="ask">使いにくいところや、ほしい機能は <a href="https://docs.google.com/forms/d/e/1FAIpQLSfHic4erm7VLHIuvpfzuXvnv1zCSYI1cxjcbjArmGtw-WHwvg/viewform" target="_blank" rel="noopener">問い合わせフォーム</a> から教えてください。</p>
 
 <a class="back" href="./">地図に戻る</a>
 <!-- config.js と genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
