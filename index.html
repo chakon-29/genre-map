@@ -298,16 +298,16 @@ function createPin(shop) {
   return el;
 }
 
-// 普通のお店はアイコンだけの丸にそろえる。文字があると、人気のお店に見えてしまうため。
-// 文字は、口コミの多いお店か、大きく拡大したとき(allLabels)に、ほかのピンに重ならなければ出す。先にあるピンを優先する
+// 普段はアイコンだけの丸にそろえる。文字の出るピンと出ないピンがあると、文字の方が人気のお店に見えてしまうため。
+// 大きく拡大したとき(withLabels)だけ、ほかのピンに重ならなければ文字を出す。先にあるピンを優先する
 const LABEL_ZOOM = 18;
-function layoutPins(items, allLabels) {
+function layoutPins(items, withLabels) {
   items.forEach(({ el }) => el.classList.remove('compact'));
   const widths = items.map(({ el }) => el.offsetWidth);
   const heights = items.map(({ el }) => el.offsetHeight); // アイコンだけのときは、幅も同じ大きさになる
   const labeled = new Set();
   items.forEach((a, i) => {
-    if (!allLabels && !a.el.classList.contains('popular')) return;
+    if (!withLabels) return;
     const hit = items.some((b, j) => (
       j !== i && Math.abs(a.x - b.x) < (widths[i] + (labeled.has(j) ? widths[j] : heights[j])) / 2 + 2
       && Math.abs(a.y - b.y) < (heights[i] + heights[j]) / 2 + 2));
