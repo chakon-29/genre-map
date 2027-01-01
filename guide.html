@@ -20,6 +20,7 @@
     border: 2px solid #fff; border-radius: 16px; background: var(--c); color: #fff;
     font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35);
   }
+  .icon svg { display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -.25em; }
   .pin.icon { width: 32px; padding: 0; justify-content: center; font-size: 16px; }
   .key { display: inline-block; padding: 1px 12px; border-radius: 14px; background: #24292e; color: #fff; font-size: 14px; font-weight: 600; }
   .key.light { background: #fff; color: #24292e; box-shadow: inset 0 0 0 1px #8b949e; }
@@ -51,7 +52,7 @@
 <h2>3. ピンでジャンルを見る</h2>
 <p>色はおおまかな種類です。赤は肉、青は魚、茶色は麺です。</p>
 <div class="pins">
-  <span class="pin" style="--c:#b3261e">🥩 焼肉</span>
+  <span class="pin" style="--c:#b3261e">🍖 焼肉</span>
   <span class="pin" style="--c:#1463a5">🍣 寿司</span>
   <span class="pin" style="--c:#9a5b00">🍜 ラーメン</span>
 </div>
@@ -65,6 +66,10 @@
 <dl>
   <dt>地図を動かしたのに、お店が出ない</dt>
   <dd>移動しただけでは変わりません。下の <span class="key">お店を検索</span> を押してください。</dd>
+  <dt>現在地に移動できない（iPhone）</dt>
+  <dd>位置情報が許可されていないことが多いです。次の2つを確かめてから、ページを開き直してください。<br>
+  1. 「設定」→「プライバシーとセキュリティ」→「位置情報サービス」をオンにし、一覧の「SafariのWebサイト」（Chromeなら「Chrome」）を「使用中のみ」か「次回または共有時に確認」にする<br>
+  2. Safariなら、アドレス欄の左のボタン →「…」→「Webサイトの設定」→「位置情報」を「確認」か「許可」にする</dd>
   <dt>位置情報は何に使われる？</dt>
   <dd>地図を現在地に動かすためだけに使い、このアプリでは保存しません。ただし、お店を探すために、見ている地図の範囲がGoogleに送られます。許可しなくても、駅名や地名で使えます。</dd>
   <dt>知っているお店が出てこない</dt>
@@ -77,12 +82,12 @@
 <p>使いにくいところや、ほしい機能を送ってください。<br><a href="https://docs.google.com/forms/d/e/1FAIpQLSfHic4erm7VLHIuvpfzuXvnv1zCSYI1cxjcbjArmGtw-WHwvg/viewform" target="_blank" rel="noopener">問い合わせフォームを開く</a></p>
 
 <h2>ジャンル一覧</h2>
-<p>下にないジャンルは、灰色のピンにGoogleでの分類名がそのまま出ます。一部は店名から判断しているので、実際と違うことがあります。</p>
+<p>下にない国の料理は国旗で、それ以外は灰色のピンで、Googleでの分類名がそのまま出ます。一部は店名から判断しているので、実際と違うことがあります。</p>
 <div id="genres"></div>
 
 <a class="back" href="./">地図に戻る</a>
 <!-- genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
-<script src="genres.js?v=80e5d706"></script>
+<script src="genres.js?v=087583cc"></script>
 <script>
   for (const [group, name] of Object.entries(GROUP_NAMES)) {
     const h = document.createElement('h3');
@@ -93,7 +98,7 @@
       const pin = document.createElement('span');
       pin.className = 'pin';
       pin.style.setProperty('--c', g.color);
-      pin.textContent = `${g.icon} ${g.label}`;
+      pin.append(iconOf(g), ` ${g.label}`);
       box.append(pin);
     }
     document.getElementById('genres').append(h, box);

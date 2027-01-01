@@ -23,6 +23,7 @@
     white-space: nowrap; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.35);
   }
   .pin .icon { font-size: 16px; }
+  .icon svg { display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -.25em; }
   .pin.compact { width: 32px; padding: 0; justify-content: center; }
   .pin.compact .label { display: none; }
   .pin.closed { z-index: 0; background: #e3e5e8; color: #5c636a; } /* 営業中のピンの下に置く */
@@ -200,7 +201,7 @@
 
 <script src="config.js"></script>
 <!-- genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
-<script src="genres.js?v=80e5d706"></script>
+<script src="genres.js?v=087583cc"></script>
 <script>
 // ---------- 1. ピンの描画(サンプルと本番で共通) ----------
 const $ = id => document.getElementById(id);
@@ -212,12 +213,10 @@ function createPin(shop) {
   el.className = closed ? 'pin closed' : 'pin';
   el.style.setProperty('--c', shop.genre.color);
   el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 営業時間外' : ''}`);
-  for (const [cls, text] of [['icon', shop.genre.icon], ['label', shop.genre.label]]) {
-    const s = document.createElement('span');
-    s.className = cls;
-    s.textContent = text;
-    el.append(s);
-  }
+  const label = document.createElement('span');
+  label.className = 'label';
+  label.textContent = shop.genre.label;
+  el.append(iconOf(shop.genre), label);
   let down = null;
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
   el.addEventListener('click', e => {
@@ -254,7 +253,7 @@ function select(shop, el) {
   selectedPin = el;
   el.classList.add('selected');
   $('c-name').textContent = shop.name;
-  $('c-genre').textContent = `${shop.genre.icon} ${shop.genre.label}`;
+  $('c-genre').replaceChildren(iconOf(shop.genre), ` ${shop.genre.label}`);
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
   $('c-hours').textContent = shop.hours?.text ?? '';
@@ -505,7 +504,7 @@ function findPlaces(area) {
   }
   return Place.searchNearby({
     fields: FIELDS, locationRestriction: circleAround(area),
-    includedTypes: ['restaurant'], excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
+    includedTypes: ['restaurant', 'meal_takeaway'], excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
   });
 }
 
@@ -550,22 +549,22 @@ async function search() {
 // ジャンルは条件として選ぶだけ。検索は下のボタンで行う
 function setGenre(next) {
   genre = next;
-  const name = genre ? `${genre.icon} ${genre.label}` : '';
-  $('genre-name').textContent = `ジャンル: ${name || 'すべて'}`;
-  $('search').textContent = genre ? `${name}を検索` : 'お店を検索';
+  const name = genre ? [iconOf(genre), ` ${genre.label}`] : ['すべて'];
+  $('genre-name').replaceChildren('ジャンル: ', ...name);
+  $('search').replaceChildren(...(genre ? [iconOf(genre), ` ${genre.label}を検索`] : ['お店を検索']));
   hintSearch();
 }
 
 function hintSearch() {
-  setStatus(`下の「${$('search').textContent}」を押すと、お店が出ます`);
+  setStatus(`下の「${$('search').textContent.trim()}」を押すと、お店が出ます`);
 }
 
 function openPicker() {
-  const choice = (g, text) => {
+  const choice = (g, ...content) => {
     const b = document.createElement('button');
     b.className = 'choice';
     if (g) b.style.setProperty('--c', g.color);
-    b.textContent = text;
+    b.append(...content);
     b.setAttribute('aria-pressed', String(genre === g));
     b.addEventListener('click', () => { $('picker').close(); setGenre(g); });
     return b;
@@ -580,7 +579,7 @@ function openPicker() {
   for (const [group, name] of Object.entries(GROUP_NAMES)) {
     const h = document.createElement('h3');
     h.textContent = name;
-    parts.push(h, row(GENRES.filter(g => g.group === group).map(g => choice(g, `${g.icon} ${g.label}`))));
+    parts.push(h, row(GENRES.filter(g => g.group === group).map(g => choice(g, iconOf(g), ` ${g.label}`))));
   }
   $('picker-body').replaceChildren(...parts);
   $('picker').showModal();
@@ -621,9 +620,12 @@ async function locate() {
     map.setCenter(location);
     $('place').value = movedTo = '';
     hintSearch();
-  } catch {
+  } catch (e) {
+    console.error(e);
     collapse(false);
-    setStatus('現在地を使えませんでした。上の欄に駅名や地名を入れてください');
+    setStatus(e.code === 1
+      ? '位置情報が許可されていません。「?」の使い方ページで、許可のしかたを見られます'
+      : '現在地を取得できませんでした。少し待ってもう一度押すか、上の欄に駅名を入れてください');
   }
 }
 
