@@ -29,6 +29,11 @@
   h3 { margin: 16px 0 0; font-size: 15px; }
   h3 + .pins { margin-top: 6px; }
   a { color: #1a5fb4; }
+  table { width: 100%; margin: 12px 0; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+  th, td { padding: 8px 6px; border-bottom: 1px solid #d8dee4; text-align: left; }
+  #left { margin: 12px 0; padding: 14px; border-radius: 10px; background: #e9edf0; }
+  #left p { margin: 0; }
+  #left strong { font-size: 20px; }
   .back {
     display: block; margin-top: 32px; padding: 12px; border-radius: 24px; background: #24292e; color: #fff;
     text-align: center; text-decoration: none; font-weight: 600;
@@ -83,12 +88,24 @@
 <h2>直してほしいところがあれば教えてください</h2>
 <p>使いにくいところや、ほしい機能を送ってください。<br><a href="https://docs.google.com/forms/d/e/1FAIpQLSfHic4erm7VLHIuvpfzuXvnv1zCSYI1cxjcbjArmGtw-WHwvg/viewform" target="_blank" rel="noopener">問い合わせフォームを開く</a></p>
 
+<h2 id="limit">補足: 検索できる回数</h2>
+<div id="left"><p>回数を確認しています…</p></div>
+<p>お店の情報はGoogleから取り寄せていて、無料で使える回数が毎月決まっています。お金をかけずに続けるため、使う人みんなで分け合う形です。</p>
+<table>
+  <tr><th></th><th>Googleの無料枠</th><th>このアプリでは</th></tr>
+  <tr><td>「すべて」で検索</td><td>月1,000回</td><td>月に約250回</td></tr>
+  <tr><td>ジャンルを選んで検索</td><td>月1,000回</td><td>月に約250回</td></tr>
+  <tr><td>お店の詳細を開く</td><td>月10,000回</td><td>月に約10,000店</td></tr>
+</table>
+<p>検索は、広い範囲のお店を出すために、1回でGoogleに4回問い合わせています。地図を開いたときの最初の検索も、1回に数えます。地図を動かすだけなら、検索の回数は減りません。時間の絞り込みでも減りません。</p>
+
 <h2 id="list">ジャンル一覧</h2>
 <p>下にない国の料理は国旗で、それ以外は灰色のピンで、Googleでの分類名がそのまま出ます。一部は店名から判断しているので、実際と違うことがあります。</p>
 <div id="genres"></div>
 
 <a class="back" href="./">地図に戻る</a>
-<!-- genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
+<!-- config.js と genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
+<script src="config.js?v=14c584bd"></script>
 <script src="genres.js?v=92cd6cc6"></script>
 <script>
   for (const [group, name] of Object.entries(GROUP_NAMES)) {
@@ -105,6 +122,31 @@
     }
     document.getElementById('genres').append(h, box);
   }
+
+  // 今日の残り回数。数え方と数字(1日に68回、毎日6回ずつ増える)は firestore.rules と同じにする
+  async function searchesLeft(kind) {
+    const { projectId, apiKey } = USAGE_COUNTER;
+    const now = new Date(Date.now() - 8 * 3600000); // 太平洋時間(UTC-8)で日付が変わる
+    const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${kind}/${now.toISOString().slice(0, 7)}?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok && res.status !== 404) throw new Error(`残り回数を読めませんでした(${res.status})`);
+    const used = res.ok ? Number((await res.json()).fields.count.integerValue) : 0; // 404 は今月まだ0回
+    return Math.max(0, 68 + 6 * (now.getUTCDate() - 1) - used);
+  }
+  async function showLeft() {
+    const left = document.getElementById('left');
+    if (!window.USAGE_COUNTER?.enabled) {
+      left.innerHTML = '<p>今はお試し期間中なので、<b>回数の制限はありません</b>。制限は2027年4月ごろに始める予定で、始まるとここに今日の残り回数が出ます。</p>';
+      return;
+    }
+    try {
+      const [all, genre] = await Promise.all(['nearby', 'text'].map(searchesLeft));
+      left.innerHTML = `<p>今日の残り（みんなの合計）</p><p>「すべて」で検索: <strong>${all}</strong> 回</p><p>ジャンルを選んで検索: <strong>${genre}</strong> 回</p><p>残りは翌日に繰り越します。毎日17時ごろに6回ずつ増え、月が変わると数え直します。</p>`;
+    } catch (e) {
+      console.error(e);
+      left.innerHTML = '<p>残り回数を確認できませんでした。時間をおいて、ページを開き直してください。</p>';
+    }
+  }
+  showLeft();
 
   // 別タブで開かれたときは、このタブを閉じて元の地図に戻る
   document.querySelector('.back').addEventListener('click', e => {
