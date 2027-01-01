@@ -342,8 +342,7 @@ async function search() {
       },
     }));
     overlay.setShops(shops);
-    const unknown = shops.filter(s => s.genre.label === 'ジャンル不明').length;
-    setStatus(shops.length ? `${shops.length}件(うちジャンル不明 ${unknown}件)` : 'お店が見つかりませんでした');
+    setStatus(shops.length ? '' : 'お店が見つかりませんでした');
   } catch (e) {
     showError(e);
   } finally {
