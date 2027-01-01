@@ -392,12 +392,16 @@ function findPlaces(area) {
   });
 }
 
+let searchId = 0; // 検索が重なったら、最後の結果だけを使う
+
 async function search() {
+  const id = ++searchId;
   closeCard();
   $('search').disabled = true;
   setStatus('検索中…');
   try {
     const results = await Promise.all(quadrants(map.getBounds()).map(findPlaces));
+    if (id !== searchId) return;
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
     const shops = unique.map(p => ({
       name: p.displayName, location: p.location, url: p.googleMapsURI,
@@ -416,9 +420,9 @@ async function search() {
       ? `この範囲に「${genre.label}」は見つかりませんでした。地図を広げるか、動かしてみてください`
       : 'お店が見つかりませんでした');
   } catch (e) {
-    showError(e);
+    if (id === searchId) showError(e);
   } finally {
-    $('search').disabled = false;
+    if (id === searchId) $('search').disabled = false;
   }
 }
 
