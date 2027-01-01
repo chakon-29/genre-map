@@ -50,7 +50,9 @@
     display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; border-radius: 50%;
     font-size: 20px; font-weight: 700; text-decoration: none;
   }
-  #search { display: none; }
+  #search {
+    display: none; position: fixed; left: 50%; translate: -50% 0; bottom: calc(32px + env(safe-area-inset-bottom)); z-index: 15;
+  }
   .live #search { display: block; }
 
   #status {
@@ -59,7 +61,6 @@
     background: rgba(36,41,46,.88); color: #fff; font-size: 13px; line-height: 1.4;
   }
   #status:empty { display: none; }
-  .live #status { top: calc(118px + env(safe-area-inset-top)); }
 
   /* 地図を動かすか、上にスワイプすると検索まわりを隠す */
   #bar, #status { touch-action: none; transition: translate .2s, opacity .2s, visibility .2s; }
@@ -102,9 +103,9 @@
     <input id="place" type="search" enterkeyhint="search" placeholder="駅名・地名で移動(例: 神楽坂)" aria-label="移動先の駅名・地名" autocomplete="off">
     <button class="btn">移動</button>
   </form>
-  <button class="btn primary" id="search">このエリアを検索</button>
 </div>
 <div id="status" role="status"></div>
+<button class="btn primary" id="search">お店を検索</button>
 <a class="btn" id="help" href="guide.html" target="_blank" rel="opener" aria-label="使い方(別タブで開く)">?</a>
 <button class="btn" id="open" aria-label="検索を開く">
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l5 5"/></svg>
@@ -315,7 +316,7 @@ async function search() {
   }
 }
 
-// 駅名・地名の場所へ移動し、そのまま周辺のお店を検索する
+// 駅名・地名の場所へ移動する(お店の検索はしない)
 async function goTo(text) {
   setStatus(`「${text}」を探しています…`);
   try {
@@ -323,11 +324,10 @@ async function goTo(text) {
       textQuery: text, fields: ['location'], region: 'jp', maxResultCount: 1,
     });
     if (!places.length) return setStatus(`「${text}」は見つかりませんでした`);
-    const target = places[0].location;
-    if (map.getZoom() === 16 && map.getCenter().equals(target)) return search();
-    google.maps.event.addListenerOnce(map, 'idle', search);
+    closeCard();
     map.setZoom(16);
-    map.setCenter(target);
+    map.setCenter(places[0].location);
+    setStatus('「お店を検索」を押すと、この周辺のお店が出ます');
   } catch (e) {
     showError(e);
   }
