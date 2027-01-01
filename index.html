@@ -267,7 +267,7 @@ function select(shop, el) {
 // 枠が残っているかは Firestore のルール(firestore.rules)が判断し、なければ拒否される。
 async function reservePhoto() {
   const { projectId, apiKey } = window.PHOTO_COUNTER || {};
-  if (!projectId) return true; // 未設定なら制限なし
+  if (!projectId || !apiKey) return true; // 未設定なら制限なし
   const month = new Date(Date.now() - 8 * 3600000).toISOString().slice(0, 7);
   const root = `projects/${projectId}/databases/(default)/documents`;
   const res = await fetch(`https://firestore.googleapis.com/v1/${root}:commit?key=${encodeURIComponent(apiKey)}`, {
