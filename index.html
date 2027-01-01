@@ -28,8 +28,15 @@
 
   #bar {
     position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 12px; right: 12px; z-index: 20;
-    display: flex; justify-content: center; gap: 8px; pointer-events: none;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: none;
   }
+  #goto { display: none; flex: 0 1 480px; min-width: 100%; justify-content: center; }
+  .live #goto { display: flex; }
+  #goto input {
+    flex: 1; min-width: 0; max-width: 400px; height: 44px; padding: 0 16px; border: 0; border-radius: 22px 0 0 22px;
+    background: #fff; color: #24292e; font-size: 16px; box-shadow: 0 1px 5px rgba(0,0,0,.3);
+  }
+  #goto .btn { border-radius: 0 22px 22px 0; }
   #bar > * { pointer-events: auto; }
   .btn {
     min-height: 44px; padding: 0 18px; border: 0; border-radius: 22px; background: #fff;
@@ -46,6 +53,7 @@
     background: rgba(36,41,46,.88); color: #fff; font-size: 13px; line-height: 1.4;
   }
   #status:empty { display: none; }
+  .live #status { top: calc(118px + env(safe-area-inset-top)); }
 
   #card {
     position: fixed; left: 12px; right: 12px; bottom: calc(28px + env(safe-area-inset-bottom)); z-index: 20;
@@ -74,6 +82,10 @@
 </div>
 
 <div id="bar">
+  <form id="goto">
+    <input id="place" type="search" enterkeyhint="search" placeholder="駅名・地名で移動(例: 神楽坂)" aria-label="移動先の駅名・地名" autocomplete="off">
+    <button class="btn">移動</button>
+  </form>
   <button class="btn primary" id="search">このエリアを検索</button>
   <button class="btn" id="locate">現在地</button>
 </div>
@@ -321,6 +333,24 @@ async function search() {
   }
 }
 
+// 駅名・地名の場所へ移動し、そのまま周辺のお店を検索する
+async function goTo(text) {
+  setStatus(`「${text}」を探しています…`);
+  try {
+    const { places } = await Place.searchByText({
+      textQuery: text, fields: ['location'], region: 'jp', maxResultCount: 1,
+    });
+    if (!places.length) return setStatus(`「${text}」は見つかりませんでした`);
+    const target = places[0].location;
+    if (map.getZoom() === 16 && map.getCenter().equals(target)) return search();
+    google.maps.event.addListenerOnce(map, 'idle', search);
+    map.setZoom(16);
+    map.setCenter(target);
+  } catch (e) {
+    showError(e);
+  }
+}
+
 function locate() {
   setStatus('現在地を取得中…');
   navigator.geolocation.getCurrentPosition(
@@ -339,6 +369,13 @@ function showError(e) { console.error(e); setStatus(`エラー: ${e.message}`); 
 $('close').addEventListener('click', closeCard);
 $('search').addEventListener('click', search);
 $('locate').addEventListener('click', locate);
+$('goto').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = $('place').value.trim();
+  if (!text || !Place) return;
+  $('place').blur(); // キーボードを閉じる
+  goTo(text);
+});
 const key = (window.GOOGLE_MAPS_API_KEY || '').trim();
 if (key) startLive(key); else startDemo();
 </script>
