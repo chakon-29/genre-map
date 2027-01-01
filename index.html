@@ -44,7 +44,10 @@
   }
   .btn:disabled { color: #6b7280; }
   .btn.primary { background: #24292e; color: #fff; }
-  #help { display: flex; align-items: center; text-decoration: none; }
+  #help {
+    display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; border-radius: 50%;
+    font-size: 20px; font-weight: 700; text-decoration: none;
+  }
   #search { display: none; }
   .live #search { display: block; }
 
@@ -98,7 +101,7 @@
     <button class="btn">移動</button>
   </form>
   <button class="btn primary" id="search">このエリアを検索</button>
-  <a class="btn" id="help" href="guide.html">使い方</a>
+  <a class="btn" id="help" href="guide.html" aria-label="使い方">?</a>
 </div>
 <div id="status" role="status"></div>
 <button class="btn" id="open" aria-label="検索を開く">
