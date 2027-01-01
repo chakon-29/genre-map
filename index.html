@@ -150,15 +150,21 @@ function createPin(shop) {
   return el;
 }
 
-// 重なるピンは文字を隠してアイコンだけにする
+// 文字は、ほかのピンに重ならないときだけ出す。重なるならアイコンだけにする
+const PIN_SIZE = 32;
 function layoutPins(items) {
-  const placed = [];
   items.forEach(({ el }) => el.classList.remove('compact'));
   const widths = items.map(({ el }) => el.offsetWidth);
+  const labeled = new Set();
+  const overlaps = (a, wa, b, wb) =>
+    Math.abs(a.x - b.x) < (wa + wb) / 2 + 2 && Math.abs(a.y - b.y) < PIN_SIZE + 2;
+  items.forEach((item, i) => {
+    const hit = items.some((other, j) => (
+      j !== i && overlaps(item, widths[i], other, labeled.has(j) ? widths[j] : PIN_SIZE)));
+    if (!hit) labeled.add(i);
+  });
   items.forEach(({ el, x, y }, i) => {
-    const hit = placed.some(p => Math.abs(p.x - x) < (p.w + widths[i]) / 2 + 2 && Math.abs(p.y - y) < 34);
-    el.classList.toggle('compact', hit);
-    placed.push({ x, y, w: hit ? 32 : widths[i] });
+    el.classList.toggle('compact', !labeled.has(i));
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
   });
