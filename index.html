@@ -29,6 +29,18 @@
   .pin.closed { z-index: 0; background: #e3e5e8; color: #5c636a; } /* 営業中のピンの下に置く */
   .pin.closed .icon { filter: grayscale(1); opacity: .6; }
   .pin.closed .flag { filter: none; } /* 白黒だと国の区別がつかないので、薄くするだけ */
+  /* 店名。visibility で隠し、並べる前に大きさを測れるようにする */
+  .pin .name {
+    position: absolute; visibility: hidden; width: max-content; max-width: 132px; color: var(--c);
+    font-size: 12px; line-height: 1.25; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-align: center;
+    text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff, 1px 1px 1px #fff, -1px -1px 1px #fff, 1px -1px 1px #fff, -1px 1px 1px #fff;
+  }
+  .pin.closed .name { color: #5c636a; }
+  .pin[data-name] .name { visibility: visible; }
+  .pin[data-name=below] .name { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); }
+  .pin[data-name=above] .name { bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); }
+  .pin[data-name=right] .name { left: calc(100% + 5px); top: 50%; transform: translateY(-50%); text-align: left; }
+  .pin[data-name=left] .name { right: calc(100% + 5px); top: 50%; transform: translateY(-50%); text-align: right; }
   .pin.selected { outline: 3px solid #24292e; z-index: 10; }
 
   #bar {
@@ -253,6 +265,8 @@
 const $ = id => document.getElementById(id);
 let selectedPin = null;
 
+const MANY_REVIEWS = 500; // 口コミがこれ以上あるお店は、地図に店名も出す
+
 function createPin(shop) {
   const el = document.createElement('button');
   const closed = isClosed(shop);
@@ -263,6 +277,12 @@ function createPin(shop) {
   label.className = 'label';
   label.textContent = shop.genre.label;
   el.append(iconOf(shop.genre), label);
+  if (shop.reviews >= MANY_REVIEWS) {
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = shop.name;
+    el.append(name);
+  }
   let down = null;
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
   el.addEventListener('click', e => {
@@ -292,6 +312,29 @@ function layoutPins(items) {
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
   });
+  layoutNames(items, items.map((_, i) => (labeled.has(i) ? widths[i] : PIN_SIZE)));
+}
+
+// 店名は、ピンの下・上・右・左の順に、ほかのピンや店名に重ならない所へ出す。空きがなければ出さない
+function layoutNames(items, widths) {
+  const taken = items.map(({ x, y }, i) => ({ x, y, w: widths[i], h: PIN_SIZE }));
+  const isFree = (a, own) => taken.every((b, j) => (
+    j === own || Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2 + 1));
+  items.forEach(({ el, x, y }, i) => {
+    delete el.dataset.name;
+    const name = el.querySelector('.name');
+    if (!name) return;
+    const w = name.offsetWidth, h = name.offsetHeight;
+    const dx = widths[i] / 2 + 3 + w / 2, dy = PIN_SIZE / 2 + 2 + h / 2;
+    const spots = { below: [0, dy], above: [0, -dy], right: [dx, 0], left: [-dx, 0] };
+    for (const [side, [mx, my]] of Object.entries(spots)) {
+      const box = { x: x + mx, y: y + my, w, h };
+      if (!isFree(box, i)) continue;
+      el.dataset.name = side;
+      taken.push(box);
+      return;
+    }
+  });
 }
 
 function select(shop, el) {
@@ -307,7 +350,7 @@ function select(shop, el) {
   $('c-share').onclick = () => navigator.share({ title: shop.name, url: shop.url }).catch(() => {});
   const now = shop.hours?.text ?? '';
   $('c-hours').textContent = timeRange ? `${rangeText(shop)}は営業。今は${now}` : now;
-  $('c-reviews').textContent = shop.reviews ? `口コミ ${shop.reviews}件` : ''; // サンプル表示のときだけ
+  $('c-reviews').textContent = shop.reviews ? `口コミ ${shop.reviews}件` : '';
   showPhotos([]);
   $('sheet').classList.remove('with-official');
   $('sheet').classList.toggle('with-range', !!timeRange);
@@ -612,11 +655,11 @@ function circleAround({ south, west, north, east }) {
   return { center: { lat, lng }, radius: Math.min(50000, radius) };
 }
 
-// currentOpeningHours があると料金区分は Enterprise(無料枠は検索の種類ごとに月1,000回)。
+// currentOpeningHours と userRatingCount があると料金区分は Enterprise(無料枠は検索の種類ごとに月1,000回)。
 // ほかの項目だけなら Pro(月5,000回)
 const FIELDS = [
   'id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI', 'photos',
-  'businessStatus', 'utcOffsetMinutes', 'currentOpeningHours',
+  'businessStatus', 'utcOffsetMinutes', 'currentOpeningHours', 'userRatingCount',
 ];
 
 // 中にレストランがあるだけで検索に出てくる施設。先に除くと、その分お店が多く返る
@@ -774,7 +817,7 @@ async function search() {
       genre: genreOf({
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
       }),
-      hours: hoursOf(p), place: p, photos: p.photos?.slice(0, MAX_PHOTOS),
+      hours: hoursOf(p), place: p, reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS),
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
     found = shops;
     showFound();
