@@ -260,6 +260,7 @@ async function select(shop, el) {
 
 // 写真は横に並べ、見えたものだけ読み込む(1枚ごとに料金の対象になるため)
 // Google の規約で、写真には撮影者の名前を必ず添える
+const MAX_PHOTOS = 5; // 1店で見られる枚数
 const photoLoader = new IntersectionObserver(entries => {
   for (const { isIntersecting, target } of entries) {
     if (!isIntersecting) continue;
@@ -464,7 +465,7 @@ async function search() {
       }),
       details: async () => {
         await p.fetchFields({ fields: ['userRatingCount', 'photos'] });
-        return { reviews: p.userRatingCount, photos: p.photos };
+        return { reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS) };
       },
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
     overlay.setShops(shops);
