@@ -3,4 +3,4 @@
 //   - 使えるサイト: https://chakon-29.github.io/*
 //   - 使える API: Maps JavaScript API, Places API (New)
 //   - 1日あたりの利用上限
-window.GOOGLE_MAPS_API_KEY = '';
+window.GOOGLE_MAPS_API_KEY = 'AIzaSyAjwR4vltpwK-FYuJ0U8y3l6HJe2KL-nHs';
