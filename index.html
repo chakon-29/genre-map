@@ -29,18 +29,19 @@
   .pin.closed { z-index: 0; background: #e3e5e8; color: #5c636a; } /* 営業中のピンの下に置く */
   .pin.closed .icon { filter: grayscale(1); opacity: .6; }
   .pin.closed .flag { filter: none; } /* 白黒だと国の区別がつかないので、薄くするだけ */
-  /* 店名。visibility で隠し、並べる前に大きさを測れるようにする */
+  /* 店名。地図の地名と見分けられるように、ピンと同じ色の札にする。visibility で隠し、並べる前に大きさを測れるようにする */
   .pin .name {
-    position: absolute; visibility: hidden; width: max-content; max-width: 132px; color: var(--c);
-    font-size: 12px; line-height: 1.25; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-align: center;
-    padding: 1px 3px; border-radius: 5px; background: rgba(255,255,255,.82); /* 地図の文字に重なっても読めるように */
+    position: absolute; visibility: hidden; box-sizing: border-box; width: max-content; max-width: 140px;
+    padding: 2px 6px; border: 1.5px solid #fff; border-radius: 7px; background: var(--c); color: #fff;
+    font-size: 11.5px; line-height: 1.3; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
+    text-align: center; box-shadow: 0 1px 3px rgba(0,0,0,.3);
   }
-  .pin.closed .name { color: #5c636a; }
+  .pin.closed .name { background: #e3e5e8; color: #5c636a; }
   .pin[data-name] .name { visibility: visible; }
-  .pin[data-name=below] .name { top: calc(100% + 4px); left: 50%; transform: translateX(-50%); }
-  .pin[data-name=above] .name { bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); }
-  .pin[data-name=right] .name { left: calc(100% + 5px); top: 50%; transform: translateY(-50%); text-align: left; }
-  .pin[data-name=left] .name { right: calc(100% + 5px); top: 50%; transform: translateY(-50%); text-align: right; }
+  .pin[data-name=below] .name { top: calc(100% + 2px); left: 50%; transform: translateX(-50%); }
+  .pin[data-name=above] .name { bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); }
+  .pin[data-name=right] .name { left: calc(100% + 2px); top: 50%; transform: translateY(-50%); text-align: left; }
+  .pin[data-name=left] .name { right: calc(100% + 2px); top: 50%; transform: translateY(-50%); text-align: right; }
   .pin.selected { outline: 3px solid #24292e; z-index: 10; }
 
   #bar {
@@ -315,6 +316,14 @@ function layoutPins(items) {
   layoutNames(items, items.map((_, i) => (labeled.has(i) ? widths[i] : PIN_SIZE)));
 }
 
+// 店名が折り返すと札の右に余白が残るので、文字の幅に合わせて縮める
+function fitWidth(name) {
+  if (name.style.width || !name.offsetWidth) return;
+  const text = document.createRange();
+  text.selectNodeContents(name);
+  name.style.width = `${Math.ceil(text.getBoundingClientRect().width) + 16}px`; // 左右の余白と枠
+}
+
 // 店名は、ピンの下・上・右・左の順に、ほかのピンや店名に重ならない所へ出す。空きがなければ出さない
 function layoutNames(items, widths) {
   const taken = items.map(({ x, y }, i) => ({ x, y, w: widths[i], h: PIN_SIZE }));
@@ -324,8 +333,9 @@ function layoutNames(items, widths) {
     delete el.dataset.name;
     const name = el.querySelector('.name');
     if (!name) return;
+    fitWidth(name);
     const w = name.offsetWidth, h = name.offsetHeight;
-    const dx = widths[i] / 2 + 3 + w / 2, dy = PIN_SIZE / 2 + 2 + h / 2;
+    const dx = (widths[i] + w) / 2, dy = (PIN_SIZE + h) / 2;
     const spots = { below: [0, dy], above: [0, -dy], right: [dx, 0], left: [-dx, 0] };
     for (const [side, [mx, my]] of Object.entries(spots)) {
       const box = { x: x + mx, y: y + my, w, h };
