@@ -749,8 +749,10 @@ function findPlaces(api, area) {
     });
   }
   return Place.searchNearby({
-    fields: fields(), locationRestriction: circleAround(area), excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
-    includedTypes: genre?.types.length ? genre.types : ['restaurant', 'meal_takeaway'],
+    fields: fields(), locationRestriction: circleAround(area), maxResultCount: 20,
+    ...(genre?.types.length
+      ? { includedPrimaryTypes: genre.types }
+      : { includedTypes: ['restaurant', 'meal_takeaway'], excludedPrimaryTypes: NOT_FOOD }),
   });
 }
 
