@@ -16,7 +16,7 @@
   #demo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 
   .pin {
-    position: absolute; transform: translate(-50%, -50%);
+    position: absolute; z-index: 1; transform: translate(-50%, -50%);
     display: flex; align-items: center; gap: 4px;
     height: 32px; padding: 0 10px 0 7px; border: 2px solid #fff; border-radius: 16px;
     background: var(--c); color: #fff; font-size: 13px; font-weight: 700; line-height: 1;
@@ -25,6 +25,8 @@
   .pin .icon { font-size: 16px; }
   .pin.compact { width: 32px; padding: 0; justify-content: center; }
   .pin.compact .label { display: none; }
+  .pin.closed { z-index: 0; background: #e3e5e8; color: #5c636a; } /* 営業中のピンの下に置く */
+  .pin.closed .icon { filter: grayscale(1); opacity: .6; }
   .pin.selected { outline: 3px solid #24292e; z-index: 10; }
 
   #bar {
@@ -51,6 +53,12 @@
     display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; border-radius: 50%;
     font-size: 20px; font-weight: 700; text-decoration: none;
   }
+  #layer {
+    display: none; position: fixed; right: 12px; bottom: calc(144px + env(safe-area-inset-bottom)); z-index: 15;
+    width: 44px; height: 44px; padding: 0; border-radius: 50%; align-items: center; justify-content: center;
+  }
+  .live #layer { display: flex; }
+  #layer[aria-pressed="true"] { background: #24292e; color: #fff; }
   #locate {
     display: none; position: fixed; right: 12px; bottom: calc(88px + env(safe-area-inset-bottom)); z-index: 15;
     width: 44px; height: 44px; padding: 0; border-radius: 50%; align-items: center; justify-content: center; color: #1a5fb4;
@@ -158,6 +166,9 @@
 <div id="actions">
   <button class="btn primary" id="search">お店を検索</button>
 </div>
+<button class="btn" id="layer" aria-label="航空写真" aria-pressed="false">
+  <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l8 4.5-8 4.5-8-4.5z"/><path d="M3 12l8 4.5 8-4.5"/></svg>
+</button>
 <button class="btn" id="locate" aria-label="現在地へ移動">
   <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><circle cx="11" cy="11" r="2" fill="currentColor"/><path d="M11 1v4M11 17v4M1 11h4M17 11h4"/></svg>
 </button>
@@ -176,6 +187,7 @@
   </div>
   <h2 id="c-name"></h2>
   <p id="c-genre"></p>
+  <p id="c-hours"></p>
   <p id="c-reviews"></p>
   <a id="c-link" target="_blank" rel="noopener">Google Mapで開く</a>
 </section>
@@ -196,9 +208,10 @@ let selectedPin = null;
 
 function createPin(shop) {
   const el = document.createElement('button');
-  el.className = 'pin';
+  const closed = shop.hours?.open === false;
+  el.className = closed ? 'pin closed' : 'pin';
   el.style.setProperty('--c', shop.genre.color);
-  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}`);
+  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 営業時間外' : ''}`);
   for (const [cls, text] of [['icon', shop.genre.icon], ['label', shop.genre.label]]) {
     const s = document.createElement('span');
     s.className = cls;
@@ -236,7 +249,7 @@ function layoutPins(items) {
   });
 }
 
-async function select(shop, el) {
+function select(shop, el) {
   selectedPin?.classList.remove('selected');
   selectedPin = el;
   el.classList.add('selected');
@@ -244,18 +257,10 @@ async function select(shop, el) {
   $('c-genre').textContent = `${shop.genre.icon} ${shop.genre.label}`;
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
-  $('c-reviews').textContent = '口コミ数を取得中…';
-  showPhotos([]);
+  $('c-hours').textContent = shop.hours?.text ?? '';
+  $('c-reviews').textContent = `口コミ ${shop.reviews ?? 0}件`;
+  showPhotos(shop.photos ?? [], shop.name);
   $('card').hidden = false;
-  try {
-    const { reviews, photos } = await shop.details();
-    if (selectedPin !== el) return;
-    $('c-reviews').textContent = `口コミ ${reviews ?? 0}件`;
-    showPhotos(photos ?? [], shop.name);
-  } catch (e) {
-    console.error(e);
-    if (selectedPin === el) $('c-reviews').textContent = '口コミ数と写真を取得できませんでした';
-  }
 }
 
 // 写真は横に並べ、見えたものだけ読み込む(1枚ごとに料金の対象になるため)
@@ -326,7 +331,7 @@ const SAMPLE = [
 function startDemo() {
   setStatus('サンプル表示です(架空のお店)');
   const pins = SAMPLE.map(([name, type, px, py, n]) => {
-    const el = createPin({ name, genre: genreOf({ primaryType: type, name }), details: async () => ({ reviews: n }) });
+    const el = createPin({ name, genre: genreOf({ primaryType: type, name }), reviews: n });
     $('demo').append(el);
     return { el, px, py };
   });
@@ -427,11 +432,39 @@ function circleAround({ south, west, north, east }) {
   return { center: { lat, lng }, radius: Math.min(50000, radius) };
 }
 
-// 口コミ数と写真はここでは取らない(料金区分が上がるため、タップ時に取得)
-const FIELDS = ['id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI'];
+// currentOpeningHours と userRatingCount は料金区分が Enterprise(無料枠は月1,000回)
+const FIELDS = [
+  'id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI', 'photos',
+  'businessStatus', 'utcOffsetMinutes', 'currentOpeningHours', 'userRatingCount',
+];
 
 // 中にレストランがあるだけで検索に出てくる施設。先に除くと、その分お店が多く返る
 const NOT_FOOD = ['hotel', 'department_store', 'shopping_mall', 'movie_theater', 'tourist_attraction'];
+
+const WEEK = 7 * 24 * 60;
+
+// 営業中かどうか。営業時間が登録されていなければ null
+function hoursOf({ businessStatus, currentOpeningHours, utcOffsetMinutes }, now = new Date()) {
+  if (businessStatus === 'CLOSED_TEMPORARILY') return { open: false, text: '臨時休業中' };
+  const periods = currentOpeningHours?.periods;
+  if (!periods) return null;
+  const local = new Date(now.getTime() + (utcOffsetMinutes ?? 540) * 60000);
+  const today = local.getUTCDay();
+  const minutes = p => (p.day * 24 + p.hour) * 60 + p.minute; // 日曜0時からの分
+  const at = today * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
+  const until = m => (m - at + WEEK) % WEEK;
+  const clock = p => `${p.hour}:${String(p.minute).padStart(2, '0')}`;
+  for (const { open, close } of periods) {
+    if (!close) return { open: true, text: '24時間営業' };
+    const length = (minutes(close) - minutes(open) + WEEK) % WEEK;
+    if ((at - minutes(open) + WEEK) % WEEK < length) return { open: true, text: `営業中(${clock(close)}まで)` };
+  }
+  const next = periods.map(p => p.open).sort((a, b) => until(minutes(a)) - until(minutes(b)))[0];
+  if (!next) return { open: false, text: '営業時間外' };
+  const days = (next.day - today + 7) % 7;
+  const day = days === 0 && minutes(next) > at ? '' : days === 1 ? '明日 ' : `${'日月火水木金土'[next.day]}曜 `;
+  return { open: false, text: `営業時間外(次は${day}${clock(next)}から)` };
+}
 
 let genre = null; // 選んでいるジャンル。null ならすべて
 
@@ -458,16 +491,15 @@ async function search() {
     const results = await Promise.all(quadrants(map.getBounds()).map(findPlaces));
     if (id !== searchId) return;
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
-    const shops = unique.map(p => ({
+    const shops = unique.filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY').map(p => ({
       name: p.displayName, location: p.location, url: p.googleMapsURI,
       genre: genreOf({
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
       }),
-      details: async () => {
-        await p.fetchFields({ fields: ['userRatingCount', 'photos'] });
-        return { reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS) };
-      },
+      hours: hoursOf(p), reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS),
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
+    // 営業中のお店を先に並べて、文字を優先して出す
+    shops.sort((a, b) => (a.hours?.open === false) - (b.hours?.open === false));
     overlay.setShops(shops);
     if (shops.length) return setStatus('');
     collapse(false);
@@ -638,6 +670,11 @@ $('search').addEventListener('click', searchWithConditions);
 $('genre').addEventListener('click', openPicker);
 $('picker').addEventListener('click', e => { // × か、外側を押したら閉じる
   if (e.target === $('picker') || e.target.closest('.close')) $('picker').close();
+});
+$('layer').addEventListener('click', () => {
+  const on = $('layer').getAttribute('aria-pressed') !== 'true';
+  $('layer').setAttribute('aria-pressed', String(on));
+  map.setMapTypeId(on ? 'hybrid' : 'roadmap'); // hybrid は航空写真に地名を重ねたもの
 });
 $('locate').addEventListener('click', locate);
 $('goto').addEventListener('submit', e => {
