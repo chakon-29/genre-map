@@ -29,14 +29,14 @@ window.go=async()=>{
   await T(t,async()=>{const q={textQuery:t,fields:['location','displayName','formattedAddress','viewport','types'],region:'jp',language:'ja',maxResultCount:1};const a=(await Place.searchByText(q)).places[0];const b=(await Place.searchByText({...q,locationBias:{center:{lat:35.6812,lng:139.7671},radius:20000}})).places[0];const d=p=>p?p.displayName+' ['+(p.formattedAddress||'').replace(/^日本、/,'').slice(0,28)+'] '+(p.viewport?Math.round((p.viewport.getNorthEast().lat()-p.viewport.getSouthWest().lat())*111)+'km ':'')+(p.types||[]).slice(0,2):'なし';return d(a)+'  /偏り→ '+(a&&b&&a.displayName===b.displayName&&a.formattedAddress===b.formattedAddress?'同じ':d(b))})}
  if(P==='find'){const reserve=async()=>true,MAX_RADIUS=50000;let map={getCenter:()=>({toJSON:()=>({lat:35.6812,lng:139.7671})})};const inTime = promise => Promise.race([
   promise, new Promise((_, reject) => setTimeout(reject, 20000, new Error('timeout')))]);
-// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、同じ名前の駅が近くにあればそちらにする。
-// 近くかどうかも見るのは、「福岡」で富山県の福岡駅へ行かないようにするため
+// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、同じ名前の駅があればそちらにする。
+// 市や県の名前で、駅がそこから遠ければ使わない(「福岡」で富山県の福岡駅へ行かないようにするため)
 const NEAR_STATION = 0.06; // およそ6km
 async function findPlace(text) {
   const { lat, lng } = map.getCenter().toJSON();
   const ask = async textQuery => {
     const { places } = await inTime(Place.searchByText({
-      textQuery, fields: ['displayName', 'location', 'viewport'], region: 'jp', language: 'ja', maxResultCount: 1,
+      textQuery, fields: ['displayName', 'location', 'viewport', 'types'], region: 'jp', language: 'ja', maxResultCount: 1,
       locationBias: { center: { lat, lng }, radius: MAX_RADIUS }, // 同じ名前がいくつもあれば、今の地図に近い方
     }));
     return places[0];
@@ -44,6 +44,7 @@ async function findPlace(text) {
   if (/([駅市区町村県府\d]|東京都|北海道)$/.test(text) || !(await reserve('move'))) return ask(text);
   const [place, station] = await Promise.all([ask(text), ask(`${text}駅`)]);
   if (!place || station?.displayName.split(/[\s(（]/)[0] !== `${text}駅`) return place;
+  if (!place.types?.includes('political')) return station; // 山や通りなど、たまたま同じ名前のもの
   const box = place.viewport?.toJSON();
   const at = station.location.toJSON(), around = place.location.toJSON();
   const inside = box && at.lat < box.north && at.lat > box.south && at.lng < box.east && at.lng > box.west;

@@ -966,14 +966,14 @@ function genreFromText(text) {
   return find(text) ?? find(text.replace(/(屋さん|屋|料理店|料理|のお?店)$/, ''));
 }
 
-// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、同じ名前の駅が近くにあればそちらにする。
-// 近くかどうかも見るのは、「福岡」で富山県の福岡駅へ行かないようにするため
+// 場所を探す。「新宿」だけだと町の真ん中になり駅から離れるので、同じ名前の駅があればそちらにする。
+// 市や県の名前で、駅がそこから遠ければ使わない(「福岡」で富山県の福岡駅へ行かないようにするため)
 const NEAR_STATION = 0.06; // およそ6km
 async function findPlace(text) {
   const { lat, lng } = map.getCenter().toJSON();
   const ask = async textQuery => {
     const { places } = await inTime(Place.searchByText({
-      textQuery, fields: ['displayName', 'location', 'viewport'], region: 'jp', language: 'ja', maxResultCount: 1,
+      textQuery, fields: ['displayName', 'location', 'viewport', 'types'], region: 'jp', language: 'ja', maxResultCount: 1,
       locationBias: { center: { lat, lng }, radius: MAX_RADIUS }, // 同じ名前がいくつもあれば、今の地図に近い方
     }));
     return places[0];
@@ -981,6 +981,7 @@ async function findPlace(text) {
   if (/([駅市区町村県府\d]|東京都|北海道)$/.test(text) || !(await reserve('move'))) return ask(text);
   const [place, station] = await Promise.all([ask(text), ask(`${text}駅`)]);
   if (!place || station?.displayName.split(/[\s(（]/)[0] !== `${text}駅`) return place;
+  if (!place.types?.includes('political')) return station; // 山や通りなど、たまたま同じ名前のもの
   const box = place.viewport?.toJSON();
   const at = station.location.toJSON(), around = place.location.toJSON();
   const inside = box && at.lat < box.north && at.lat > box.south && at.lng < box.east && at.lng > box.west;
