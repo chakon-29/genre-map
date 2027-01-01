@@ -25,6 +25,9 @@
   .key { display: inline-block; padding: 1px 12px; border-radius: 14px; background: #24292e; color: #fff; font-size: 14px; font-weight: 600; }
   .key.light { background: #fff; color: #24292e; box-shadow: inset 0 0 0 1px #8b949e; }
   .pin.closed { background: #e4e5e7; color: #6b7178; }
+  .legend { margin: 12px 0; padding: 0; list-style: none; }
+  .legend li { display: grid; grid-template-columns: 124px 1fr; align-items: center; margin: 0 0 10px; }
+  .legend .pin { justify-self: start; }
   .steps { margin: 20px 0; padding: 0; list-style: none; counter-reset: step; }
   .steps li { position: relative; margin: 0 0 16px; padding-left: 42px; counter-increment: step; }
   .steps li::before {
@@ -63,13 +66,14 @@
   <li><strong>気になるピンをタップする</strong><br>写真、評価、口コミ、営業時間が見られます。</li>
 </ol>
 
-<div class="pins">
-  <span class="pin" style="--c:#b3261e">🍖 焼肉</span>
-  <span class="pin" style="--c:#1463a5">🍣 寿司</span>
-  <span class="pin" style="--c:#9a5b00">🍜 ラーメン</span>
-  <span class="pin closed">🍜 ラーメン</span>
-</div>
-<p>赤は肉、青は魚、黄土色は麺です。薄い灰色は、営業時間外のお店です。</p>
+<h2>ピンの見かた</h2>
+<p>お店の場所に、ジャンルが書かれたピンが出ます。</p>
+<ul class="legend">
+  <li><span class="pin" style="--c:#b3261e">🍖 焼肉</span> 赤は肉</li>
+  <li><span class="pin" style="--c:#1463a5">🍣 寿司</span> 青は魚</li>
+  <li><span class="pin" style="--c:#9a5b00">🍜 ラーメン</span> 黄土色は麺</li>
+  <li><span class="pin closed">🍜 ラーメン</span> 薄い灰色は営業時間外</li>
+</ul>
 
 <h2>困ったとき・くわしく</h2>
 <details>
@@ -82,7 +86,7 @@
 <p>選んだ時間の間、ずっと開いているお店だけが出ます。もう過ぎた時間なら、明日として調べます。営業時間が登録されていないお店は出ません。</p>
 </details>
 <details>
-<summary>ピンの見かた</summary>
+<summary>文字のないピン、「？」のピン</summary>
 <p>お店が密集していると、アイコンだけになります。拡大すると文字が出ます。</p>
 <p><span class="pin icon" style="--c:#5c636a">❔</span> は、ジャンルが分からなかったお店です。</p>
 <p>営業時間が登録されていないお店は、灰色にならず、色が付いたままです。</p>
