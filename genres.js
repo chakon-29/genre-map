@@ -19,7 +19,7 @@ const UNAGI = svg('<rect x="1.5" y="4" width="21" height="16.5" rx="2" fill="#1f
 // アイコンの要素を作る
 function iconOf({ icon }) {
   const el = document.createElement('span');
-  el.className = 'icon';
+  el.className = /^\p{RI}{2}$/u.test(icon) ? 'icon flag' : 'icon';
   if (icon.startsWith('<svg')) el.innerHTML = icon; else el.textContent = icon;
   return el;
 }
@@ -54,7 +54,7 @@ const GENRES = [
   ['🥞', 'お好み焼き', 'japanese', [], /お好み焼|もんじゃ|たこ焼/],
   ['🍲', '鍋', 'japanese', ['hot_pot_restaurant'], /しゃぶしゃぶ|すき焼|もつ鍋|ちゃんこ/],
   ['🏮', '居酒屋', 'japanese', ['japanese_izakaya_restaurant'], /居酒屋|酒場/],
-  ['🍱', '弁当屋', 'japanese', [], /弁当|惣菜|オリジン|ほっともっと|ほっかほっか/],
+  ['🍱', '弁当屋', 'japanese', [], /弁当|駅弁|惣菜|オリジン|ほっともっと|ほっかほっか/],
   ['🍚', '定食', 'japanese', [], /定食|食堂|やよい軒|大戸屋/],
   [SOUP_CURRY, 'スープカレー', 'asian', [], /スープカレー/],
   ['🇮🇳', 'インド', 'asian', ['indian_restaurant', 'north_indian_restaurant', 'south_indian_restaurant'], /インド/],
@@ -92,7 +92,7 @@ const FLAGS = {
   croatian: '🇭🇷', romanian: '🇷🇴', brazilian: '🇧🇷', peruvian: '🇵🇪', argentinian: '🇦🇷', chilean: '🇨🇱', colombian: '🇨🇴',
   cuban: '🇨🇺', australian: '🇦🇺', indonesian: '🇮🇩', malaysian: '🇲🇾', filipino: '🇵🇭', burmese: '🇲🇲', cambodian: '🇰🇭',
   sri_lankan: '🇱🇰', bangladeshi: '🇧🇩', pakistani: '🇵🇰', afghani: '🇦🇫', persian: '🇮🇷', lebanese: '🇱🇧', israeli: '🇮🇱',
-  moroccan: '🇲🇦', ethiopian: '🇪🇹',
+  moroccan: '🇲🇦', ethiopian: '🇪🇹', hawaiian: '🌺',
 };
 
 // この分類なら、店名がここに挙げたジャンルに当てはまるときだけ、そちらを優先する

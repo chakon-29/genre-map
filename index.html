@@ -28,6 +28,7 @@
   .pin.compact .label { display: none; }
   .pin.closed { z-index: 0; background: #e3e5e8; color: #5c636a; } /* 営業中のピンの下に置く */
   .pin.closed .icon { filter: grayscale(1); opacity: .6; }
+  .pin.closed .flag { filter: none; } /* 白黒だと国の区別がつかないので、薄くするだけ */
   .pin.selected { outline: 3px solid #24292e; z-index: 10; }
 
   #bar {
@@ -201,7 +202,7 @@
 
 <script src="config.js"></script>
 <!-- genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
-<script src="genres.js?v=087583cc"></script>
+<script src="genres.js?v=92cd6cc6"></script>
 <script>
 // ---------- 1. ピンの描画(サンプルと本番で共通) ----------
 const $ = id => document.getElementById(id);
