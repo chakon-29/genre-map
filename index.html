@@ -56,6 +56,16 @@
   #status:empty { display: none; }
   .live #status { top: calc(118px + env(safe-area-inset-top)); }
 
+  /* 地図を動かすか、上にスワイプすると検索まわりを隠す */
+  #bar, #status { touch-action: none; transition: translate .2s, opacity .2s, visibility .2s; }
+  .collapsed #bar, .collapsed #status { translate: 0 -120px; opacity: 0; visibility: hidden; }
+  #open {
+    display: none; position: fixed; top: calc(12px + env(safe-area-inset-top)); right: 12px; z-index: 20;
+    width: 44px; height: 44px; padding: 0; border-radius: 50%; align-items: center; justify-content: center;
+  }
+  .collapsed #open { display: flex; }
+  @media (prefers-reduced-motion: reduce) { #bar, #status { transition: none; } }
+
   #card {
     position: fixed; left: 12px; right: 12px; bottom: calc(28px + env(safe-area-inset-bottom)); z-index: 20;
     max-width: 480px; margin: auto; padding: 16px 18px; border-radius: 14px;
@@ -91,6 +101,9 @@
   <a class="btn" id="help" href="guide.html">使い方</a>
 </div>
 <div id="status" role="status"></div>
+<button class="btn" id="open" aria-label="検索を開く">
+  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l5 5"/></svg>
+</button>
 
 <section id="card" hidden>
   <button id="close" aria-label="閉じる">×</button>
@@ -292,6 +305,7 @@ async function initMap() {
   overlay = new PinOverlay();
   overlay.setMap(map);
   map.addListener('click', closeCard);
+  map.addListener('dragstart', () => collapse(true));
   google.maps.event.addListenerOnce(map, 'idle', search);
 }
 
@@ -354,7 +368,22 @@ async function goTo(text) {
 
 // ---------- 5. 共通・起動 ----------
 function setStatus(t) { $('status').textContent = t; }
-function showError(e) { console.error(e); setStatus(`エラー: ${e.message}`); }
+function showError(e) { console.error(e); collapse(false); setStatus(`エラー: ${e.message}`); }
+
+function collapse(on) {
+  document.body.classList.toggle('collapsed', on);
+  if (on) $('place').blur();
+}
+$('open').addEventListener('click', () => collapse(false));
+for (const id of ['bar', 'status']) {
+  let startY = 0;
+  $(id).addEventListener('touchstart', e => { startY = e.touches[0].clientY; }, { passive: true });
+  $(id).addEventListener('touchend', e => {
+    if (startY - e.changedTouches[0].clientY < 24) return;
+    e.preventDefault(); // スワイプをボタンのタップとして扱わない
+    collapse(true);
+  });
+}
 
 $('close').addEventListener('click', closeCard);
 $('search').addEventListener('click', search);
