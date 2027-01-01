@@ -109,12 +109,28 @@
     max-width: 480px; margin: auto; padding: 16px 18px; border-radius: 14px;
     background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.3);
   }
+  #card {
+    display: flex; flex-direction: column; max-height: 62%; padding: 0;
+  }
   #card[hidden] { display: none; }
-  #photos { position: relative; margin: -16px -18px 12px; }
+  #grip { flex: none; height: 22px; touch-action: none; cursor: grab; }
+  #grip::before { content: ''; display: block; width: 40px; height: 4px; margin: 9px auto; border-radius: 2px; background: #c4c9cf; }
+  #sheet { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-x pan-y; padding: 0 18px 16px; border-radius: 0 0 14px 14px; }
+  #links { display: flex; gap: 8px; margin: 10px 0 12px; overflow-x: auto; scrollbar-width: none; }
+  #links > * {
+    flex: none; display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border: 0; border-radius: 20px;
+    background: #e9edf0; color: #24292e; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer;
+  }
+  #links > [hidden] { display: none; }
+  #card #links a:not(:first-child) { color: #24292e; }
+  #links > :first-child { background: #24292e; color: #fff; }
+  #official gmp-place-details { width: 100%; max-width: none; border: 0; color-scheme: light; }
+  #official[hidden] { display: none; }
+  #photos { position: relative; margin: 0 -18px 12px; }
   #photos[hidden] { display: none; }
   #strip {
     display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior: contain; touch-action: pan-x;
-    scrollbar-width: none; border-radius: 14px 14px 0 0;
+    scrollbar-width: none; border-radius: 0;
   }
   #strip::-webkit-scrollbar { display: none; }
   #strip figure { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; }
@@ -129,7 +145,7 @@
   .turn:disabled { display: none; }
   #prev { left: 8px; }
   #next { right: 8px; }
-  #card.has-photo #close { background: #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  #card #close { background: #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   #picker {
     width: min(480px, 100%); max-width: none; max-height: 80%; margin: auto auto 0; padding: 18px 18px calc(24px + env(safe-area-inset-bottom));
     border: 0; border-radius: 16px 16px 0 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; color: inherit;
@@ -194,17 +210,25 @@
 
 <section id="card" hidden>
   <button id="close" aria-label="閉じる">×</button>
-  <div id="photos" hidden>
-    <div id="strip"></div>
-    <span id="count"></span>
-    <button class="turn" id="prev" aria-label="前の写真">‹</button>
-    <button class="turn" id="next" aria-label="次の写真">›</button>
+  <div id="grip"></div>
+  <div id="sheet">
+    <h2 id="c-name"></h2>
+    <p id="c-genre"></p>
+    <p id="c-hours"></p>
+    <p id="c-reviews"></p>
+    <div id="links">
+      <a id="c-route" target="_blank" rel="noopener">経路</a>
+      <a id="c-link" target="_blank" rel="noopener">Google Mapで開く</a>
+      <button id="c-share">共有</button>
+    </div>
+    <div id="photos" hidden>
+      <div id="strip"></div>
+      <span id="count"></span>
+      <button class="turn" id="prev" aria-label="前の写真">‹</button>
+      <button class="turn" id="next" aria-label="次の写真">›</button>
+    </div>
+    <div id="official" hidden></div>
   </div>
-  <h2 id="c-name"></h2>
-  <p id="c-genre"></p>
-  <p id="c-hours"></p>
-  <p id="c-reviews"></p>
-  <a id="c-link" target="_blank" rel="noopener">Google Mapで開く</a>
 </section>
 
 <dialog id="picker" aria-labelledby="picker-title">
@@ -214,7 +238,7 @@
 </dialog>
 
 <!-- config.js と genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
-<script src="config.js?v=c1730fcb"></script>
+<script src="config.js?v=14c584bd"></script>
 <script src="genres.js?v=92cd6cc6"></script>
 <script>
 // ---------- 1. ピンの描画(サンプルと本番で共通) ----------
@@ -267,14 +291,77 @@ function select(shop, el) {
   selectedPin = el;
   el.classList.add('selected');
   $('c-name').textContent = shop.name;
-  $('c-genre').replaceChildren(iconOf(shop.genre), ` ${shop.genre.label}`);
+  const walk = walkMinutes(shop);
+  $('c-genre').replaceChildren(iconOf(shop.genre), ` ${shop.genre.label}${walk ? ` ・ 徒歩約${walk}分` : ''}`);
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
+  $('c-route').hidden = !shop.place;
+  if (shop.place) {
+    $('c-route').href = `https://www.google.com/maps/dir/?${new URLSearchParams({
+      api: 1, destination: shop.name, destination_place_id: shop.place.id })}`;
+  }
+  $('c-share').hidden = !shop.url || !navigator.share;
+  $('c-share').onclick = () => navigator.share({ title: shop.name, url: shop.url }).catch(() => {});
   const now = shop.hours?.text ?? '';
   $('c-hours').textContent = timeRange ? `${rangeText(shop)}は営業。今は${now}` : now;
-  $('c-reviews').textContent = `口コミ ${shop.reviews ?? 0}件`;
-  showPhotos(shop.photos ?? [], shop.name);
+  $('c-reviews').textContent = `${shop.rating ? `★${shop.rating.toFixed(1)} ` : ''}口コミ ${shop.reviews ?? 0}件`;
+  showPhotos([]);
+  $('official').hidden = true;
+  $('official').replaceChildren();
   $('card').hidden = false;
+  $('sheet').scrollTop = 0;
+  if (!shop.place) return;
+  keepPinVisible(el);
+  showOfficial(shop.place.id).then(ok => {
+    if (selectedPin !== el) return;
+    $('c-reviews').hidden = ok; // 公式パーツの中に星と口コミが出るので、重ねて出さない
+    if (!ok) showPhotos(shop.photos ?? [], shop.name);
+  });
+  $('c-reviews').hidden = false;
+}
+
+// 現在地からの徒歩の目安。直線距離の1.3倍を、1分80mで歩くとして計算する
+function walkMinutes({ location }) {
+  const me = overlay?.me?.location;
+  if (!me || !location) return 0;
+  const north = (location.lat() - me.lat()) * 111320;
+  const east = (location.lng() - me.lng()) * 111320 * Math.cos(me.lat() * Math.PI / 180);
+  const minutes = Math.max(1, Math.round(Math.hypot(north, east) * 1.3 / 80));
+  return minutes <= 60 ? minutes : 0;
+}
+
+// 選んだピンがお店の情報に隠れるなら、見える位置まで地図を動かす
+function keepPinVisible(el) {
+  const { top, height } = el.getBoundingClientRect();
+  const y = top + height / 2;
+  if (y > $('card').getBoundingClientRect().top - 20 || y > innerHeight * 0.36) map.panBy(0, y - innerHeight * 0.3);
+}
+
+// Google 公式のお店の詳細(Places UI Kit)。写真や口コミも含めて1店1回分の料金で済む。
+// API が有効でないなど、出せなかったときは false を返し、自前の写真表示に切り替える
+let officialWorks = true;
+function showOfficial(placeId) {
+  if (!officialWorks || !customElements.get('gmp-place-details')) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const details = document.createElement('gmp-place-details');
+    const request = document.createElement('gmp-place-details-place-request');
+    request.place = placeId;
+    details.append(request, document.createElement('gmp-place-all-content'));
+    const fail = e => {
+      console.error('公式のお店の詳細を出せませんでした', e);
+      officialWorks = false; // 次からは待たずに自前の表示にする(開き直すと、もう一度試す)
+      details.remove();
+      $('official').hidden = true;
+      resolve(false);
+    };
+    const timer = setTimeout(() => fail('timeout'), 6000);
+    details.addEventListener('gmp-load', () => { clearTimeout(timer); resolve(true); });
+    for (const type of ['gmp-error', 'gmp-requesterror']) {
+      details.addEventListener(type, e => { clearTimeout(timer); fail(e); });
+    }
+    $('official').hidden = false;
+    $('official').replaceChildren(details);
+  });
 }
 
 // 料金がかかる操作の前に、全員で共有している今月の回数を1増やす。
@@ -312,7 +399,6 @@ const photoLoader = new IntersectionObserver(entries => {
 function showPhotos(photos, name) {
   photoLoader.disconnect();
   $('photos').hidden = !photos.length;
-  $('card').classList.toggle('has-photo', photos.length > 0);
   $('strip').replaceChildren(...photos.map((photo, i) => {
     const fig = document.createElement('figure');
     const img = document.createElement('img');
@@ -478,7 +564,7 @@ function circleAround({ south, west, north, east }) {
 // currentOpeningHours と userRatingCount は料金区分が Enterprise(無料枠は月1,000回)
 const FIELDS = [
   'id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI', 'photos',
-  'businessStatus', 'utcOffsetMinutes', 'currentOpeningHours', 'userRatingCount',
+  'businessStatus', 'utcOffsetMinutes', 'currentOpeningHours', 'userRatingCount', 'rating',
 ];
 
 // 中にレストランがあるだけで検索に出てくる施設。先に除くと、その分お店が多く返る
@@ -630,7 +716,7 @@ async function search() {
       genre: genreOf({
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
       }),
-      hours: hoursOf(p), place: p, reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS),
+      hours: hoursOf(p), place: p, reviews: p.userRatingCount, rating: p.rating, photos: p.photos?.slice(0, MAX_PHOTOS),
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
     found = shops;
     showFound();
@@ -794,6 +880,11 @@ for (const id of ['bar', 'status']) {
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 $('close').addEventListener('click', closeCard);
+{ // つまみを下に引くと閉じる
+  let startY = 0;
+  $('grip').addEventListener('pointerdown', e => { startY = e.clientY; $('grip').setPointerCapture(e.pointerId); });
+  $('grip').addEventListener('pointerup', e => { if (e.clientY - startY > 30) closeCard(); });
+}
 $('strip').addEventListener('scroll', updateCount, { passive: true });
 $('prev').addEventListener('click', () => turnPhoto(-1));
 $('next').addEventListener('click', () => turnPhoto(1));
