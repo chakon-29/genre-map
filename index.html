@@ -122,7 +122,7 @@
     background: #e9edf0; color: #24292e; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer;
   }
   #links > [hidden] { display: none; }
-  #card #links a:not(:first-child) { color: #24292e; }
+  #card #links a { color: #fff; }
   #links > :first-child { background: #24292e; color: #fff; }
   #official gmp-place-details { width: 100%; max-width: none; border: 0; color-scheme: light; }
   #official[hidden] { display: none; }
@@ -219,7 +219,6 @@
     <p id="c-hours"></p>
     <p id="c-reviews"></p>
     <div id="links">
-      <a id="c-route" target="_blank" rel="noopener">経路</a>
       <a id="c-link" target="_blank" rel="noopener">Google Mapで開く</a>
       <button id="c-share">共有</button>
     </div>
@@ -297,11 +296,6 @@ function select(shop, el) {
   $('c-genre').replaceChildren(iconOf(shop.genre), ` ${shop.genre.label}${walk ? ` ・ 徒歩約${walk}分` : ''}`);
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
-  $('c-route').hidden = !shop.place;
-  if (shop.place) {
-    $('c-route').href = `https://www.google.com/maps/dir/?${new URLSearchParams({
-      api: 1, destination: shop.name, destination_place_id: shop.place.id })}`;
-  }
   $('c-share').hidden = !shop.url || !navigator.share;
   $('c-share').onclick = () => navigator.share({ title: shop.name, url: shop.url }).catch(() => {});
   const now = shop.hours?.text ?? '';
