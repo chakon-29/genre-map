@@ -298,13 +298,16 @@ function createPin(shop) {
   return el;
 }
 
-// 文字は、ほかのピンに重ならないときだけ出す。重なるならアイコンだけにする。先にあるピンの文字を優先する
-function layoutPins(items) {
+// 普通のお店はアイコンだけの丸にそろえる。文字があると、人気のお店に見えてしまうため。
+// 文字は、口コミの多いお店か、大きく拡大したとき(allLabels)に、ほかのピンに重ならなければ出す。先にあるピンを優先する
+const LABEL_ZOOM = 18;
+function layoutPins(items, allLabels) {
   items.forEach(({ el }) => el.classList.remove('compact'));
   const widths = items.map(({ el }) => el.offsetWidth);
   const heights = items.map(({ el }) => el.offsetHeight); // アイコンだけのときは、幅も同じ大きさになる
   const labeled = new Set();
   items.forEach((a, i) => {
+    if (!allLabels && !a.el.classList.contains('popular')) return;
     const hit = items.some((b, j) => (
       j !== i && Math.abs(a.x - b.x) < (widths[i] + (labeled.has(j) ? widths[j] : heights[j])) / 2 + 2
       && Math.abs(a.y - b.y) < (heights[i] + heights[j]) / 2 + 2));
@@ -539,7 +542,7 @@ function startDemo() {
     return { el, px, py };
   });
   const draw = () => layoutPins(pins.map(({ el, px, py }) => (
-    { el, x: innerWidth * px / 100, y: innerHeight * py / 100 })));
+    { el, x: innerWidth * px / 100, y: innerHeight * py / 100 })), true);
   draw();
   addEventListener('resize', draw);
   $('demo').addEventListener('click', closeCard);
@@ -591,7 +594,7 @@ async function initMap() {
       layoutPins(this.pins.map(({ el, location }) => {
         const p = proj.fromLatLngToDivPixel(location);
         return { el, x: p.x, y: p.y };
-      }));
+      }), map.getZoom() >= LABEL_ZOOM);
     }
     onRemove() { this.layer.remove(); }
     setMe(location) {
