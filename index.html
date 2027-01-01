@@ -6,7 +6,8 @@
 <title>ジャンルマップ</title>
 <style>
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; overflow: hidden; }
+  /* touch-action: ページ自体の拡大を防ぐ(地図の拡大は Google Maps が処理する) */
+  html, body { margin: 0; height: 100%; overflow: hidden; touch-action: none; }
   body { font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #24292e; }
   button, input { font: inherit; }
   #demo { position: fixed; inset: 0; }
@@ -151,7 +152,14 @@ function createPin(shop) {
     s.textContent = text;
     el.append(s);
   }
-  el.addEventListener('click', e => { e.stopPropagation(); select(shop, el); });
+  let down = null;
+  el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
+  el.addEventListener('click', e => {
+    e.stopPropagation();
+    // ピンの上から地図を動かしたときは、タップとして扱わない(キーボード操作は detail が 0)
+    if (e.detail && down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 10) return;
+    select(shop, el);
+  });
   return el;
 }
 
@@ -267,7 +275,8 @@ async function initMap() {
     setShops(shops) {
       this.pins = shops.map(s => ({ el: createPin(s), location: s.location }));
       this.layer.replaceChildren(...this.pins.map(p => p.el));
-      for (const { el } of this.pins) OverlayView.preventMapHitsAndGesturesFrom?.(el);
+      // タップだけ止め、ドラッグやピンチは地図に渡す
+      for (const { el } of this.pins) OverlayView.preventMapHitsFrom(el);
       this.draw();
     }
   }
@@ -351,6 +360,9 @@ for (const id of ['bar', 'status']) {
     collapse(true);
   });
 }
+
+// iPhone の Safari はピンチでページを拡大することがあるので止める
+document.addEventListener('gesturestart', e => e.preventDefault());
 
 $('close').addEventListener('click', closeCard);
 $('search').addEventListener('click', search);
