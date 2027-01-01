@@ -57,6 +57,7 @@
   }
   .btn:disabled { color: #6b7280; }
   .btn.primary { background: #24292e; color: #fff; }
+  .btn.primary:disabled { background: #6b7280; color: #fff; }
   /* Google の著作権表示に重ならない高さに置く */
   #help {
     position: fixed; right: 12px; bottom: calc(32px + env(safe-area-inset-bottom)); z-index: 15;
@@ -208,8 +209,8 @@
     <button class="btn">移動</button>
   </form>
   <div id="kinds">
-    <button class="btn" id="genre" aria-haspopup="dialog"><span id="genre-name">ジャンル: すべて</span><span aria-hidden="true">▾</span></button>
-    <select class="btn" id="chain" aria-label="チェーン店かどうかで絞り込む">
+    <button class="btn" id="genre" aria-haspopup="dialog"><span id="genre-name">全ジャンル</span><span aria-hidden="true">▾</span></button>
+    <select class="btn" id="chain" autocomplete="off" aria-label="チェーン店かどうかで絞り込む">
       <option value="">すべての店</option>
       <option value="only">チェーンだけ</option>
       <option value="not">チェーン以外</option>
@@ -217,9 +218,9 @@
   </div>
   <div id="time" role="group" aria-label="営業時間で絞り込む">
     <span>時間:</span>
-    <select id="from" aria-label="何時から"></select>
+    <select id="from" autocomplete="off" aria-label="何時から"></select>
     <span id="tilde" hidden>〜</span>
-    <select id="to" aria-label="何時まで" disabled></select>
+    <select id="to" autocomplete="off" aria-label="何時まで" disabled></select>
   </div>
 </div>
 <div id="status" role="status"></div>
@@ -332,7 +333,7 @@ function select(shop, el) {
   $('c-share').hidden = !shop.url || !navigator.share;
   $('c-share').onclick = () => navigator.share({ title: shop.name, url: shop.url }).catch(() => {});
   const now = shop.hours?.text ?? '';
-  $('c-hours').textContent = timeRange ? `${rangeText(shop)}は営業。今は${now}` : now;
+  $('c-hours').textContent = timeRange && shop.place ? rangeHoursText(shop) : now;
   $('c-reviews').textContent = shop.reviews ? `口コミ ${shop.reviews}件` : '';
   showPhotos([]);
   $('sheet').classList.remove('with-official');
@@ -370,26 +371,29 @@ function keepPinVisible(el) {
 
 // Google 公式のお店の詳細(Places UI Kit)。写真や口コミも含めて1店1回分の料金で済む。
 // API が有効でないなど、出せなかったときは false を返し、自前の写真表示に切り替える
-let officialWorks = true;
+let officialFails = 0; // 続けて2回出せなかったら、次からは待たずに自前の表示にする(開き直すと、もう一度試す)
 function showOfficial(placeId) {
-  if (!officialWorks || !customElements.get('gmp-place-details')) return Promise.resolve(false);
+  if (officialFails >= 2 || !customElements.get('gmp-place-details')) return Promise.resolve(false);
   return new Promise(resolve => {
     const details = document.createElement('gmp-place-details');
     const request = document.createElement('gmp-place-details-place-request');
     request.place = placeId;
     details.append(request, document.createElement('gmp-place-all-content'));
-    const fail = e => {
-      console.error('公式のお店の詳細を出せませんでした', e);
-      officialWorks = false; // 次からは待たずに自前の表示にする(開き直すと、もう一度試す)
-      details.remove();
-      $('official').hidden = true;
-      resolve(false);
+    let timer;
+    const finish = (ok, e) => {
+      clearTimeout(timer);
+      if (!details.isConnected) return; // 読み込み中に、閉じるか別のお店を開いた
+      officialFails = ok ? 0 : officialFails + 1;
+      if (!ok) {
+        console.error('公式のお店の詳細を出せませんでした', e);
+        details.remove();
+        $('official').hidden = true;
+      }
+      resolve(ok);
     };
-    const timer = setTimeout(() => fail('timeout'), 6000);
-    details.addEventListener('gmp-load', () => { clearTimeout(timer); resolve(true); });
-    for (const type of ['gmp-error', 'gmp-requesterror']) {
-      details.addEventListener(type, e => { clearTimeout(timer); fail(e); });
-    }
+    timer = setTimeout(finish, 8000, false, 'timeout');
+    details.addEventListener('gmp-load', () => finish(true));
+    for (const type of ['gmp-error', 'gmp-requesterror']) details.addEventListener(type, e => finish(false, e));
     $('official').hidden = false;
     $('official').replaceChildren(details);
   });
@@ -520,6 +524,7 @@ function turnPhoto(step) {
 
 function closeCard() {
   $('card').hidden = true;
+  $('official').replaceChildren(); // 読み込み中なら止める
   selectedPin?.classList.remove('selected');
   selectedPin = null;
 }
@@ -556,13 +561,19 @@ function startLive(key) {
   $('demo').style.display = 'none';
   $('map').style.display = 'block';
   setStatus('地図を読み込み中…');
-  window.gm_authFailure = () => setStatus('APIキーを確認してください(API の有効化、請求先、リファラー制限)');
+  setReady(false);
+  window.gm_authFailure = () => showError(new Error('APIキーを確認してください(API の有効化、請求先、リファラー制限)'));
   window.onMapsReady = () => initMap().catch(showError);
   const s = document.createElement('script');
   s.src = `https://maps.googleapis.com/maps/api/js?${new URLSearchParams({
     key, v: 'weekly', language: 'ja', region: 'JP', loading: 'async', callback: 'onMapsReady' })}`;
-  s.onerror = () => setStatus('Google Map を読み込めませんでした');
+  s.onerror = () => setStatus('地図を読み込めませんでした。電波のよい所で、ページを開き直してください');
   document.head.append(s);
+}
+
+// 地図が出るまでは、地図を使うボタンを押せないようにする
+function setReady(on) {
+  for (const el of [$('search'), $('locate'), $('layer'), $('goto').querySelector('button')]) el.disabled = !on;
 }
 
 async function initMap() {
@@ -618,7 +629,7 @@ async function initMap() {
   overlay.setMap(map);
   map.addListener('click', closeCard);
   map.addListener('dragstart', () => { userActed = true; collapse(true); });
-  google.maps.event.addListenerOnce(map, 'idle', start);
+  google.maps.event.addListenerOnce(map, 'idle', () => { setReady(true); start(); });
 }
 
 // 1回の検索で返る件数は20件までなので、画面を長い方で2つに分けて検索する(= APIを2回呼ぶ)
@@ -631,11 +642,13 @@ function halves(bounds) {
     : [{ south, west, north, east: midLng }, { south, west: midLng, north, east }];
 }
 
+const MAX_RADIUS = 50000; // Google が受け付ける検索範囲の上限(m)
+
 // 四角い範囲を囲む円
 function circleAround({ south, west, north, east }) {
   const lat = (south + north) / 2, lng = (west + east) / 2;
   const radius = Math.hypot((north - south) * 111320, (east - west) * 111320 * Math.cos(lat * Math.PI / 180)) / 2;
-  return { center: { lat, lng }, radius: Math.min(50000, radius) };
+  return { center: { lat, lng }, radius };
 }
 
 // currentOpeningHours と userRatingCount があると料金区分は Enterprise(無料枠は検索の種類ごとに月1,000回)。
@@ -662,6 +675,7 @@ function openFor(periods, at) {
   for (const { open, close } of periods) {
     if (!close) return Infinity; // 24時間営業
     const length = (pointMinutes(close) - pointMinutes(open) + WEEK) % WEEK;
+    if (length >= WEEK - 1) return Infinity; // 24時間営業は「今日0:00〜6日後の23:59」で返ることもある
     const passed = (at - pointMinutes(open) + WEEK) % WEEK;
     if (passed < length) return length - passed;
   }
@@ -689,6 +703,7 @@ const clock = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
 let timeRange = null; // { from, to } 0時からの分。to は翌日にまたがると 1440 を超える
 let found = null;     // 最後に検索したお店(時間で絞り込む前)
+let foundGenre = null; // そのときに選んでいたジャンル
 // 時間を指定したら、その時間に開いているお店だけなので、営業時間外として扱わない
 const isClosed = shop => !timeRange && shop.hours?.open === false;
 
@@ -697,24 +712,50 @@ function rangeDay(place, now) {
   return timeRange.to <= minuteOfWeek(place, now) % 1440 ? 1 : 0;
 }
 
+// 0時からの分を時刻にする。24時を過ぎたら「翌」を付ける
+const clockNext = m => (m === 1440 ? '24:00' : m > 1440 ? `翌${clock(m % 1440)}` : clock(m));
+const spanText = ([from, to]) => `${clockNext(from)}〜${clockNext(to)}`;
+
 function rangeText({ place }, now = new Date()) {
-  const to = timeRange.to;
-  return `${rangeDay(place, now) ? '明日' : '今日'}${clock(timeRange.from)}〜${to > 1440 ? '翌' : ''}${to === 1440 ? '24:00' : clock(to % 1440)}`;
+  return `${rangeDay(place, now) ? '明日' : '今日'}${spanText([timeRange.from, timeRange.to])}`;
 }
 
-// 指定した時間帯を通してずっと開いているか。営業時間が分からない店は含めない
-function opensThroughRange(place, now = new Date()) {
+// 指定した時間帯のうち、もう過ぎた分を除いた始まりと終わり(その日の0時からの分)
+function restOfRange(place, now) {
+  const passed = rangeDay(place, now) ? 0 : minuteOfWeek(place, now) % 1440;
+  return [Math.max(timeRange.from, passed), timeRange.to];
+}
+
+// 指定した時間帯の中で、開いている時間の一覧。昼休みがあれば2つに分かれる。営業時間が分からなければ空
+function openSpans(place, now = new Date()) {
   const periods = place.currentOpeningHours?.periods;
-  if (!periods || place.businessStatus === 'CLOSED_TEMPORARILY') return false;
-  const midnight = Math.floor(minuteOfWeek(place, now) / 1440) * 1440;
-  let at = midnight + rangeDay(place, now) * 1440 + timeRange.from;
-  const end = at + timeRange.to - timeRange.from;
-  while (at < end) { // 日付の変わり目で区切られた営業時間もつなげて見る
-    const left = openFor(periods, at % WEEK);
-    if (!left) return false;
-    at += left;
+  if (!periods || place.businessStatus === 'CLOSED_TEMPORARILY') return [];
+  const day = (Math.floor(minuteOfWeek(place, now) / 1440) + rangeDay(place, now)) * 1440;
+  const [from, to] = restOfRange(place, now);
+  const spans = [];
+  for (let at = from; at < to;) {
+    const end = Math.min(to, at + openFor(periods, (day + at) % WEEK));
+    if (end === at) { at++; continue; }
+    if (spans.at(-1)?.[1] === at) spans.at(-1)[1] = end; // 日付の変わり目で区切られた営業時間をつなげる
+    else spans.push([at, end]);
+    at = end;
   }
-  return true;
+  return spans;
+}
+
+// 指定した時間帯の中で、続けて1時間以上開いているか(指定が1時間より短ければ、その間ずっと)。
+// 「ずっと開いている」を条件にすると、2:00〜22:00 のように長く選んだときにほとんど出なくなる
+const ENOUGH_MINUTES = 60;
+function opensInRange(place, now = new Date()) {
+  const [from, to] = restOfRange(place, now);
+  return openSpans(place, now).some(([a, b]) => b - a >= Math.min(ENOUGH_MINUTES, to - from));
+}
+
+// お店の詳細に出す、指定した時間帯の営業時間
+function rangeHoursText(shop, now = new Date()) {
+  const spans = openSpans(shop.place, now), [from, to] = restOfRange(shop.place, now);
+  const whole = spans.length === 1 && spans[0][0] === from && spans[0][1] === to;
+  return `${rangeText(shop, now)}${whole ? 'は営業' : `のうち、${spans.map(spanText).join('と')}に営業`}`;
 }
 
 // 口コミが多く、チェーンでないお店を目立たせる。大きな街では半分以上が当てはまるので、多い順に絞る
@@ -730,10 +771,11 @@ function markPopular(shops) {
 function showFound() {
   closeCard();
   const chain = $('chain').value; // '' はすべて、only はチェーンだけ、not はチェーン以外
-  const shops = found.filter(s => (!timeRange || opensThroughRange(s.place)) && (!chain || isChain(s.name) === (chain === 'only')));
+  const shops = found.filter(s => (!timeRange || opensInRange(s.place)) && (!chain || isChain(s.name) === (chain === 'only')));
   markPopular(shops);
   shops.sort((a, b) => isClosed(a) - isClosed(b) || b.popular - a.popular); // 営業中と、口コミの多いお店の文字を優先して出す
   overlay.setShops(shops);
+  if (foundGenre !== genre) return hintSearch(); // ジャンルを変えたあと、まだ検索していない
   if (shops.length) return setStatus('');
   collapse(false);
   const kind = { only: 'チェーンの', not: 'チェーン以外の' }[chain] ?? '';
@@ -795,16 +837,21 @@ let searchId = 0; // 検索が重なったら、最後の結果だけを使う
 async function search() {
   const id = ++searchId;
   closeCard();
-  $('search').disabled = true;
   setStatus('検索中…');
   try {
+    const searched = genre;
+    const areas = halves(map.getBounds());
+    if (Math.max(...areas.map(area => circleAround(area).radius)) > MAX_RADIUS) {
+      collapse(false);
+      return setStatus('範囲が広すぎて探せません。地図を拡大してから、もう一度押してください');
+    }
     const api = await reserveSearch();
     if (id !== searchId) return;
     if (!api) {
       collapse(false);
       return setStatus('検索の枠を使い切りました。次に増えるのは17時ごろです');
     }
-    const results = await Promise.all(halves(map.getBounds()).map(area => findPlaces(api, area)));
+    const results = await inTime(Promise.all(areas.map(area => findPlaces(api, area))));
     if (id !== searchId) return;
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
     const shops = unique.filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY').map(p => ({
@@ -813,20 +860,19 @@ async function search() {
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
       }),
       hours: hoursOf(p), place: p, reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS),
-    })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
+    })).filter(s => s.genre && (!searched || s.genre.label === searched.label));
     found = shops;
+    foundGenre = searched;
     showFound();
   } catch (e) {
     if (id === searchId) showError(e);
-  } finally {
-    if (id === searchId) $('search').disabled = false;
   }
 }
 
 // ジャンルは条件として選ぶだけ。検索は下のボタンで行う
 function setGenre(next) {
   genre = next;
-  $('genre-name').replaceChildren(...(genre ? [iconOf(genre), ` ${genre.label}`] : ['ジャンル: すべて']));
+  $('genre-name').replaceChildren(...(genre ? [iconOf(genre), ` ${genre.label}`] : ['全ジャンル']));
   $('search').replaceChildren(...(genre ? [iconOf(genre), ` ${genre.label}を検索`] : ['お店を検索']));
   showLeft();
   hintSearch();
@@ -873,23 +919,27 @@ function getLocation() {
   });
 }
 
+const LOCATING = '現在地を確認しています…';
 let userActed = false; // 現在地を待つ間に操作されたら、地図を勝手に動かさない
 
 // 開いたとき: 現在地に移動する。使えなければ東京駅のまま。
 // 検索の回数を節約するため、お店はボタンが押されるまで探さない
 async function start() {
   loadLeft().catch(console.error); // 読めなくても検索はできる
-  setStatus('現在地を確認しています…');
+  setStatus(LOCATING);
   const location = await getLocation().catch(() => null);
   if (location) overlay.setMe(location);
-  if (userActed) return;
+  if (userActed) { // ほかの案内が出ていなければ、確認中の表示だけ消す
+    if ($('status').textContent === LOCATING) hintSearch();
+    return;
+  }
   if (location) map.setCenter(location);
   hintSearch();
 }
 
 async function locate() {
   userActed = true;
-  setStatus('現在地を確認しています…');
+  setStatus(LOCATING);
   try {
     const location = await getLocation();
     closeCard();
@@ -909,14 +959,41 @@ async function locate() {
 
 let movedTo = ''; // 最後に移動した場所の名前
 
+// 料理名からジャンルを選ぶ。「ラーメン屋」「韓国料理」のような言い方も受け付ける
+function genreFromText(text) {
+  const find = t => GENRES.find(g => g.label === t || g.name?.exec(t)?.[0] === t);
+  return find(text) ?? find(text.replace(/(屋さん|屋|料理店|料理|のお?店)$/, ''));
+}
+
+// 場所を探す。駅名・地名で見つからなければ、お店などの名前として、今の地図の近くから探す
+async function findPlace(text) {
+  const query = { textQuery: text, fields: ['location', 'viewport'], region: 'jp', maxResultCount: 1 };
+  const { places } = await inTime(Place.searchByText(query));
+  if (places.length || !(await reserve('move'))) return places[0];
+  const { lat, lng } = map.getCenter().toJSON();
+  return (await inTime(Place.searchByText({ ...query, locationBias: { center: { lat, lng }, radius: 20000 } }))).places[0];
+}
+
+// 地図をその場所に合わせる。市や県のように広ければ全体を、それ以外は歩ける範囲を映す
+const WIDE_DEGREES = 0.1; // 南北におよそ11km
+function moveMap({ location, viewport }) {
+  const box = viewport?.toJSON();
+  if (box && box.north - box.south > WIDE_DEGREES) return map.fitBounds(viewport, 0);
+  map.setZoom(16);
+  map.setCenter(location);
+}
+
 // 駅名・地名の場所へ移動する(お店の検索はしない)。うまくいけば true を返す
 async function goTo(text) {
-  // 「ラーメン」のように料理名が入ったら、ジャンルの条件にする
-  const asGenre = GENRES.find(g => g.label === text || g.name?.exec(text)?.[0] === text);
+  text = text.normalize('NFKC');
+  // 「ラーメン」「新宿 ラーメン」のように料理名が入ったら、ジャンルの条件にする。残りがあれば、そこへ移動する
+  const words = text.split(/\s+/);
+  const asGenre = genreFromText(text) ?? words.map(genreFromText).find(Boolean);
   if (asGenre) {
-    $('place').value = '';
+    const rest = genreFromText(text) ? '' : words.filter(w => genreFromText(w) !== asGenre).join(' ');
+    $('place').value = rest;
     setGenre(asGenre);
-    return true;
+    return rest && rest !== movedTo ? goTo(rest) : true;
   }
   setStatus(`「${text}」を探しています…`);
   try {
@@ -925,10 +1002,8 @@ async function goTo(text) {
       setStatus('駅名・地名で移動できる回数を使い切りました。地図を指で動かしてください');
       return false;
     }
-    const { places } = await Place.searchByText({
-      textQuery: text, fields: ['location'], region: 'jp', maxResultCount: 1,
-    });
-    if (!places.length) {
+    const place = await findPlace(text);
+    if (!place) {
       collapse(false);
       setStatus(`「${text}」という場所は見つかりませんでした。駅名や地名を入れてください`);
       return false;
@@ -939,9 +1014,8 @@ async function goTo(text) {
       new Promise(done => google.maps.event.addListenerOnce(map, 'idle', done)),
       new Promise(done => setTimeout(done, 1500)),
     ]);
-    map.setZoom(16);
-    map.setCenter(places[0].location);
-    movedTo = text;
+    moveMap(place);
+    $('place').value = movedTo = text;
     await settled;
     hintSearch();
     return true;
@@ -954,14 +1028,30 @@ async function goTo(text) {
 // 下のボタン: 場所が入力されたままなら移動してから、選んだジャンルで検索する
 async function searchWithConditions() {
   userActed = true;
-  const text = $('place').value.trim();
-  if (text && text !== movedTo && !(await goTo(text))) return;
-  search();
+  $('search').disabled = true; // 二度押しで回数を余分に使わないようにする
+  try {
+    const text = $('place').value.trim();
+    if (text && text !== movedTo && !(await goTo(text))) return;
+    await search();
+  } finally {
+    $('search').disabled = false;
+  }
 }
 
 // ---------- 4. 共通・起動 ----------
 function setStatus(t) { $('status').textContent = t; }
-function showError(e) { console.error(e); collapse(false); setStatus(`エラー: ${e.message}`); }
+function showError(e) {
+  console.error(e);
+  collapse(false);
+  const offline = !navigator.onLine || /fetch|network|timeout|unavailable/i.test(e.message);
+  const overLimit = /quota|exhausted|over_query/i.test(e.message);
+  setStatus(offline ? '通信できませんでした。電波のよい所で、もう一度押してください'
+    : overLimit ? '今日使える回数を超えました。明日、もう一度試してください'
+    : 'うまく動きませんでした。ページを開き直してください');
+}
+// 返事がないまま待ち続けないようにする
+const inTime = promise => Promise.race([
+  promise, new Promise((_, reject) => setTimeout(reject, 20000, new Error('timeout')))]);
 
 function collapse(on) {
   document.body.classList.toggle('collapsed', on);
@@ -982,6 +1072,7 @@ for (const id of ['bar', 'status']) {
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 $('close').addEventListener('click', closeCard);
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('picker').open) closeCard(); });
 { // つまみを下に引くと閉じる
   let startY = 0;
   $('grip').addEventListener('pointerdown', e => { startY = e.clientY; $('grip').setPointerCapture(e.pointerId); });
