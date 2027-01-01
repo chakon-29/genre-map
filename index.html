@@ -83,8 +83,14 @@
     position: absolute; width: 18px; height: 18px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%;
     background: #1a73e8; box-shadow: 0 0 0 8px rgba(26,115,232,.2), 0 1px 4px rgba(0,0,0,.4); pointer-events: none;
   }
-  #genre { display: none; justify-content: space-between; align-items: center; width: 100%; max-width: 464px; padding: 0 16px; font-size: 16px; font-weight: 400; }
-  .live #genre { display: flex; }
+  #kinds { display: none; gap: 8px; width: 100%; max-width: 464px; }
+  .live #kinds { display: flex; }
+  #genre { display: flex; flex: 1; min-width: 0; justify-content: space-between; align-items: center; gap: 6px; padding: 0 14px; font-size: 16px; font-weight: 400; }
+  #genre-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #chain {
+    flex: none; padding: 0 32px 0 14px; appearance: none; font-size: 16px; font-weight: 400;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='7'%3E%3Cpath d='M0 0h10L5 7z' fill='%2324292e'/%3E%3C/svg%3E") no-repeat right 14px center;
+  }
   #time {
     display: none; align-items: center; gap: 6px; width: 100%; max-width: 464px; height: 44px; padding: 0 16px;
     border-radius: 22px; background: #fff; font-size: 16px; box-shadow: 0 1px 5px rgba(0,0,0,.3);
@@ -206,7 +212,14 @@
     <input id="place" type="search" enterkeyhint="search" placeholder="駅名・地名で移動(例: 神楽坂)" aria-label="移動先の駅名・地名" autocomplete="off">
     <button class="btn">移動</button>
   </form>
-  <button class="btn" id="genre" aria-haspopup="dialog"><span id="genre-name">ジャンル: すべて</span><span aria-hidden="true">▾</span></button>
+  <div id="kinds">
+    <button class="btn" id="genre" aria-haspopup="dialog"><span id="genre-name">ジャンル: すべて</span><span aria-hidden="true">▾</span></button>
+    <select class="btn" id="chain" aria-label="チェーン店かどうかで絞り込む">
+      <option value="">すべての店</option>
+      <option value="only">チェーンだけ</option>
+      <option value="not">チェーン以外</option>
+    </select>
+  </div>
   <div id="time" role="group" aria-label="営業時間で絞り込む">
     <span>時間:</span>
     <select id="from" aria-label="何時から"></select>
@@ -258,8 +271,9 @@
   <div id="picker-body"></div>
 </dialog>
 
-<!-- config.js と genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
+<!-- config.js、chains.js、genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
 <script src="config.js?v=14c584bd"></script>
+<script src="chains.js?v=9ff151d9"></script>
 <script src="genres.js?v=92cd6cc6"></script>
 <script>
 // ---------- 1. ピンの描画(サンプルと本番で共通) ----------
@@ -744,17 +758,19 @@ function opensThroughRange(place, now = new Date()) {
   return true;
 }
 
-// 検索したお店を、時間の指定に合わせて地図に出す(API は使わない)
+// 検索したお店を、時間とチェーンの指定に合わせて地図に出す(API は使わない)
 function showFound() {
   closeCard();
-  const shops = timeRange ? found.filter(s => opensThroughRange(s.place)) : [...found];
+  const chain = $('chain').value; // '' はすべて、only はチェーンだけ、not はチェーン以外
+  const shops = found.filter(s => (!timeRange || opensThroughRange(s.place)) && (!chain || isChain(s.name) === (chain === 'only')));
   shops.sort((a, b) => isClosed(a) - isClosed(b)); // 営業中のお店の文字を優先して出す
   overlay.setShops(shops);
   if (shops.length) return setStatus('');
   collapse(false);
-  const what = genre ? `「${genre.label}」` : 'お店';
+  const kind = { only: 'チェーンの', not: 'チェーン以外の' }[chain] ?? '';
+  const what = kind + (genre ? `「${genre.label}」` : 'お店');
   setStatus(found.length
-    ? `${rangeText(found[0])}に開いている${what}は、この範囲にありません`
+    ? `${timeRange ? `${rangeText(found[0])}に開いている` : ''}${what}は、この範囲にありません`
     : `この範囲に${what}は見つかりませんでした。地図を広げるか、動かしてみてください`);
 }
 
@@ -841,8 +857,7 @@ async function search() {
 // ジャンルは条件として選ぶだけ。検索は下のボタンで行う
 function setGenre(next) {
   genre = next;
-  const name = genre ? [iconOf(genre), ` ${genre.label}`] : ['すべて'];
-  $('genre-name').replaceChildren('ジャンル: ', ...name);
+  $('genre-name').replaceChildren(...(genre ? [iconOf(genre), ` ${genre.label}`] : ['ジャンル: すべて']));
   $('search').replaceChildren(...(genre ? [iconOf(genre), ` ${genre.label}を検索`] : ['お店を検索']));
   showLeft();
   hintSearch();
@@ -1008,6 +1023,7 @@ $('prev').addEventListener('click', () => turnPhoto(-1));
 $('next').addEventListener('click', () => turnPhoto(1));
 $('search').addEventListener('click', searchWithConditions);
 setupTimeSelects();
+$('chain').addEventListener('change', () => { if (found) showFound(); });
 $('genre').addEventListener('click', openPicker);
 $('picker').addEventListener('click', e => { // × か、外側を押したら閉じる
   if (e.target === $('picker') || e.target.closest('.close')) $('picker').close();
