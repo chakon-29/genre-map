@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ジャンルマップの使い方</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; max-width: 560px; padding: 24px 20px calc(40px + env(safe-area-inset-bottom));
+    font-family: -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; font-size: 16px; line-height: 1.7;
+    color: #24292e; background: #fff;
+  }
+  h1 { margin: 0 0 4px; font-size: 24px; line-height: 1.4; }
+  h2 { margin: 32px 0 6px; font-size: 18px; line-height: 1.5; }
+  p { margin: 0 0 10px; }
+  .pins { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 14px; border-radius: 10px; background: #e9edf0; }
+  .pin {
+    display: inline-flex; align-items: center; gap: 4px; height: 32px; padding: 0 10px 0 7px;
+    border: 2px solid #fff; border-radius: 16px; background: var(--c); color: #fff;
+    font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  }
+  .pin.icon { width: 32px; padding: 0; justify-content: center; font-size: 16px; }
+  .key { display: inline-block; padding: 1px 12px; border-radius: 14px; background: #24292e; color: #fff; font-size: 14px; font-weight: 600; }
+  .key.light { background: #fff; color: #24292e; box-shadow: inset 0 0 0 1px #8b949e; }
+  dt { margin-top: 14px; font-weight: 700; }
+  dd { margin: 2px 0 0; }
+  .back {
+    display: block; margin-top: 32px; padding: 12px; border-radius: 24px; background: #24292e; color: #fff;
+    text-align: center; text-decoration: none; font-weight: 600;
+  }
+</style>
+</head>
+<body>
+<h1>ジャンルマップの使い方</h1>
+<p>お店のジャンルが、地図を見ただけで分かります。</p>
+
+<h2>1. 見たい場所へ行く</h2>
+<p><strong>離れた街を見るとき</strong><br>上の欄に駅名や地名を入れて <span class="key light">移動</span> を押します。周辺のお店が自動で出ます。</p>
+<p><strong>近くにずらすとき</strong><br>地図を指で動かしてから <span class="key">このエリアを検索</span> を押します。今画面に映っている範囲のお店に入れ替わります。</p>
+
+<h2>2. ピンでジャンルを見る</h2>
+<p>色はおおまかな種類です。赤は肉、青は魚、茶色は麺です。</p>
+<div class="pins">
+  <span class="pin" style="--c:#b3261e">🥩 焼肉</span>
+  <span class="pin" style="--c:#1463a5">🍣 寿司</span>
+  <span class="pin" style="--c:#9a5b00">🍜 ラーメン</span>
+</div>
+<p>お店が密集していると、アイコンだけになります。地図を拡大すると文字が出ます。</p>
+
+<h2>3. 気になったらタップする</h2>
+<p>店名と口コミ数が出ます。「Google Mapで開く」から、営業時間や写真も見られます。</p>
+
+<h2>困ったとき</h2>
+<dl>
+  <dt>地図を動かしたのに、お店が出ない</dt>
+  <dd>動かしただけでは変わりません。<span class="key">このエリアを検索</span> を押してください。</dd>
+  <dt>知っているお店が出てこない</dt>
+  <dd>一度に出せる数に限りがあります。拡大してから、もう一度検索すると出やすくなります。</dd>
+  <dt><span class="pin icon" style="--c:#5c636a">❔</span> は何？</dt>
+  <dd>Googleにジャンルが登録されていないお店です。タップして店名を確かめてください。</dd>
+</dl>
+
+<a class="back" href="./">地図に戻る</a>
+<script>
+  // アプリから来たときは「戻る」にして、見ていた場所をなるべく保つ
+  document.querySelector('.back').addEventListener('click', e => {
+    if (history.length > 1 && document.referrer.startsWith(location.origin)) { e.preventDefault(); history.back(); }
+  });
+</script>
+</body>
+</html>

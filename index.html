@@ -44,8 +44,9 @@
   }
   .btn:disabled { color: #6b7280; }
   .btn.primary { background: #24292e; color: #fff; }
-  #search, #locate { display: none; }
-  .live #search, .live #locate { display: block; }
+  #help { display: flex; align-items: center; text-decoration: none; }
+  #search { display: none; }
+  .live #search { display: block; }
 
   #status {
     position: fixed; top: calc(66px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 20;
@@ -87,7 +88,7 @@
     <button class="btn">移動</button>
   </form>
   <button class="btn primary" id="search">このエリアを検索</button>
-  <button class="btn" id="locate">現在地</button>
+  <a class="btn" id="help" href="guide.html">使い方</a>
 </div>
 <div id="status" role="status"></div>
 
@@ -351,24 +352,12 @@ async function goTo(text) {
   }
 }
 
-function locate() {
-  setStatus('現在地を取得中…');
-  navigator.geolocation.getCurrentPosition(
-    ({ coords }) => {
-      map.setCenter({ lat: coords.latitude, lng: coords.longitude });
-      map.setZoom(16);
-      setStatus('「このエリアを検索」を押してください');
-    },
-    () => setStatus('現在地を取得できませんでした'));
-}
-
 // ---------- 5. 共通・起動 ----------
 function setStatus(t) { $('status').textContent = t; }
 function showError(e) { console.error(e); setStatus(`エラー: ${e.message}`); }
 
 $('close').addEventListener('click', closeCard);
 $('search').addEventListener('click', search);
-$('locate').addEventListener('click', locate);
 $('goto').addEventListener('submit', e => {
   e.preventDefault();
   const text = $('place').value.trim();
