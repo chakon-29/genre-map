@@ -1,0 +1,13 @@
+<!DOCTYPE html><meta charset="utf-8"><title>check</title><pre id="o">…</pre>
+<script src="config.js?v=14c584bd"></script><script src="genres.js?v=92cd6cc6"></script>
+<script>
+window.go=async()=>{
+  const {Place}=await google.maps.importLibrary('places'); const out=[]; const c={lat:35.6917,lng:139.7036};
+  const area={south:35.686,north:35.697,west:139.697,east:139.71};
+  const run=async(n,f)=>{try{const {places}=await f();out.push(n+': '+places.length+' ok '+places.filter(p=>genreOf({primaryType:p.primaryType,types:p.types,name:p.displayName})?.label===n).length)}catch(e){out.push(n+': ERR '+e.message)}};
+  for(const g of GENRES.filter(g=>g.types.length)) await run(g.label,()=>Place.searchNearby({fields:['displayName','primaryType','types'],locationRestriction:{center:c,radius:800},includedTypes:g.types,maxResultCount:20,excludedPrimaryTypes:['hotel','department_store','shopping_mall','movie_theater','tourist_attraction']}));
+  await run('TEXTALL',()=>Place.searchByText({textQuery:'飲食店',fields:['displayName','primaryType','types'],locationRestriction:area,maxResultCount:20,language:'ja',region:'jp'}));
+  document.getElementById('o').textContent=out.join('\n')+'\nDONE';
+};
+const s=document.createElement('script');s.src='https://maps.googleapis.com/maps/api/js?'+new URLSearchParams({key:GOOGLE_MAPS_API_KEY,v:'weekly',language:'ja',region:'JP',loading:'async',callback:'go'});document.head.append(s);
+</script>

@@ -8,26 +8,47 @@ service cloud.firestore {
     function thisMonth() {
       return string(now().year()) + (now().month() < 10 ? '-0' : '-') + string(now().month());
     }
+    // 夏時間(UTC-7)では Google の月が1時間早く変わる。前の月の残りをその1時間で使われないように止める
+    function sameMonthInSummerTime() {
+      return (request.time - duration.value(7, 'h')).month() == now().month();
+    }
     // 今月の合計を1ずつ増やせる。上限は等差数列: 初項 first、公差 step
     function canCount(month, first, step) {
       return month == thisMonth()
+        && sameMonthInSummerTime()
         && request.resource.data.keys().hasOnly(['count'])
         && request.resource.data.count == (resource == null ? 0 : resource.data.count) + 1
         && request.resource.data.count <= first + step * (now().day() - 1);
     }
-    // 写真: 1日300枚から毎日23枚ずつ増え、31日に990枚
+    // 写真: 31日に990枚(無料枠 月1,000枚)
     match /photo/{month} {
       allow get: if true;
       allow create, update: if canCount(month, 300, 23);
     }
-    // 検索: 1日68回から毎日6回ずつ増え、31日に248回(1回でAPIを4回使うので992回)
+    // 検索は1回でAPIを2回使う。数字は index.html の LIMITS と同じにする
+    // 周辺検索: 31日に2,490回 = API 4,980回(無料枠 月5,000回)
     match /nearby/{month} {
       allow get: if true;
-      allow create, update: if canCount(month, 68, 6);
+      allow create, update: if canCount(month, 690, 60);
     }
+    // 言葉での検索: 31日に2,000回 = API 4,000回。下の move と合わせて4,990回(無料枠 月5,000回)
     match /text/{month} {
       allow get: if true;
-      allow create, update: if canCount(month, 68, 6);
+      allow create, update: if canCount(month, 500, 50);
+    }
+    // 駅名・地名での移動: 1回でAPIを1回使う。31日に990回
+    match /move/{month} {
+      allow get: if true;
+      allow create, update: if canCount(month, 90, 30);
+    }
+    // 営業時間も取る検索: それぞれ31日に490回 = API 980回(無料枠 月1,000回)
+    match /nearby_hours/{month} {
+      allow get: if true;
+      allow create, update: if canCount(month, 130, 12);
+    }
+    match /text_hours/{month} {
+      allow get: if true;
+      allow create, update: if canCount(month, 130, 12);
     }
   }
 }

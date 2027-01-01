@@ -255,10 +255,10 @@ let selectedPin = null;
 
 function createPin(shop) {
   const el = document.createElement('button');
-  const closed = !timeRange && shop.hours?.open === false; // 時間を指定したら、その時間に開いている店だけなので灰色にしない
+  const closed = isClosed(shop);
   el.className = closed ? 'pin closed' : 'pin';
   el.style.setProperty('--c', shop.genre.color);
-  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 営業時間外' : ''}`);
+  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 臨時休業中' : ''}`);
   const label = document.createElement('span');
   label.className = 'label';
   label.textContent = shop.genre.label;
@@ -306,11 +306,11 @@ function select(shop, el) {
   $('c-share').hidden = !shop.url || !navigator.share;
   $('c-share').onclick = () => navigator.share({ title: shop.name, url: shop.url }).catch(() => {});
   const now = shop.hours?.text ?? '';
-  $('c-hours').textContent = timeRange ? `${rangeText(shop)}は営業。今は${now}` : now;
-  $('c-reviews').textContent = `${shop.rating ? `★${shop.rating.toFixed(1)} ` : ''}口コミ ${shop.reviews ?? 0}件`;
+  $('c-hours').textContent = filtered() ? `${rangeText(shop)}は営業。今は${now}` : now;
+  $('c-reviews').textContent = shop.reviews ? `口コミ ${shop.reviews}件` : ''; // サンプル表示のときだけ
   showPhotos([]);
   $('sheet').classList.remove('with-official');
-  $('sheet').classList.toggle('with-range', !!timeRange);
+  $('sheet').classList.toggle('with-range', filtered());
   $('official').hidden = true;
   $('official').replaceChildren();
   $('card').hidden = false;
@@ -369,15 +369,20 @@ function showOfficial(placeId) {
   });
 }
 
-// 検索ボタンの上に、今日の残り回数(使う人みんなの合計)を出す。制限なしのときは何も出さない。
-// 数字(1日に68回、毎日6回ずつ増える)は firestore.rules と同じにする
+// 月ごとの回数の枠: [1日に使える回数, 毎日増える回数]。firestore.rules と同じにする。
+// _hours は営業時間も取る検索
+const LIMITS = { nearby: [690, 60], text: [500, 50], nearby_hours: [130, 12], text_hours: [130, 12] };
+const searchKinds = () => (genre ? ['text', 'nearby'] : ['nearby', 'text']).map(api => (timeRange ? `${api}_hours` : api));
 const used = {}; // 今月使った回数
 const countingDay = () => new Date(Date.now() - 8 * 3600000); // 太平洋時間(UTC-8)で日付が変わる
+const allowed = kind => LIMITS[kind][0] + LIMITS[kind][1] * (countingDay().getUTCDate() - 1);
+
+// 検索ボタンの上に、今日の残り回数(使う人みんなの合計)を出す。制限なしのときは何も出さない
 function showLeft() {
-  const count = used[genre ? 'text' : 'nearby'];
-  $('left').hidden = count === undefined;
-  if (count === undefined) return;
-  const left = Math.max(0, 68 + 6 * (countingDay().getUTCDate() - 1) - count);
+  const kinds = searchKinds();
+  $('left').hidden = kinds.some(kind => used[kind] === undefined);
+  if ($('left').hidden) return;
+  const left = kinds.reduce((sum, kind) => sum + Math.max(0, allowed(kind) - used[kind]), 0);
   $('left').textContent = left ? `今日あと${left}回` : '今日の分は終わりました';
   $('left').classList.toggle('few', left <= 10);
 }
@@ -385,7 +390,7 @@ async function loadLeft() {
   const { enabled, projectId, apiKey } = window.USAGE_COUNTER || {};
   if (!enabled || !projectId || !apiKey) return;
   const month = countingDay().toISOString().slice(0, 7);
-  await Promise.all(['nearby', 'text'].map(async kind => {
+  await Promise.all(Object.keys(LIMITS).map(async kind => {
     const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${kind}/${month}?key=${encodeURIComponent(apiKey)}`);
     if (!res.ok && res.status !== 404) throw new Error(`残り回数を読めませんでした(${res.status})`);
     used[kind] ??= res.ok ? Number((await res.json()).fields.count.integerValue) : 0; // 404 は今月まだ0回
@@ -394,7 +399,7 @@ async function loadLeft() {
 }
 
 // 料金がかかる操作の前に、全員で共有している今月の回数を1増やす。
-// kind は photo(写真)、nearby(すべてのジャンルの検索)、text(ジャンルを選んだ検索)。
+// kind は LIMITS にあるものと、photo(写真)、move(駅名・地名での移動)。
 // 枠が残っているかは Firestore のルール(firestore.rules)が判断し、なければ拒否される。
 async function reserve(kind) {
   const { enabled, projectId, apiKey } = window.USAGE_COUNTER || {};
@@ -416,11 +421,19 @@ async function reserve(kind) {
     return true;
   }
   if (res.status === 403) {
-    used[kind] = Infinity;
+    if (LIMITS[kind]) used[kind] = allowed(kind);
     showLeft();
     return false;
   }
   throw new Error(`使用回数を記録できませんでした(${res.status})`);
+}
+
+// 枠が残っている検索の種類(nearby か text)を返す。どちらもなければ null
+async function reserveSearch() {
+  for (const kind of searchKinds()) {
+    if (await reserve(kind)) return kind.replace('_hours', '');
+  }
+  return null;
 }
 
 // 写真は横に並べ、見えたものだけ読み込む(1枚ごとに料金の対象になるため)
@@ -582,14 +595,14 @@ async function initMap() {
   google.maps.event.addListenerOnce(map, 'idle', start);
 }
 
-// 1回の検索で返る件数は少ないので、画面を4分割して検索する(= APIを4回呼ぶ)
-function quadrants(bounds) {
+// 1回の検索で返る件数は20件までなので、画面を長い方で2つに分けて検索する(= APIを2回呼ぶ)
+function halves(bounds) {
   const ne = bounds.getNorthEast(), sw = bounds.getSouthWest();
-  const h = (ne.lat() - sw.lat()) / 2, w = (ne.lng() - sw.lng()) / 2;
-  return [0, 1].flatMap(i => [0, 1].map(j => {
-    const south = sw.lat() + h * i, west = sw.lng() + w * j;
-    return { south, west, north: south + h, east: west + w };
-  }));
+  const south = sw.lat(), north = ne.lat(), west = sw.lng(), east = ne.lng();
+  const midLat = (south + north) / 2, midLng = (west + east) / 2;
+  return north - south > (east - west) * Math.cos(midLat * Math.PI / 180)
+    ? [{ south, west, north: midLat, east }, { south: midLat, west, north, east }]
+    : [{ south, west, north, east: midLng }, { south, west: midLng, north, east }];
 }
 
 // 四角い範囲を囲む円
@@ -599,11 +612,13 @@ function circleAround({ south, west, north, east }) {
   return { center: { lat, lng }, radius: Math.min(50000, radius) };
 }
 
-// currentOpeningHours と userRatingCount は料金区分が Enterprise(無料枠は月1,000回)
+// ここに挙げた項目だけなら料金区分は Pro(無料枠は検索の種類ごとに月5,000回)。
+// 営業時間や評価を1つでも足すと Enterprise(月1,000回)になるので、営業時間は時間を選んだときだけ足す
 const FIELDS = [
   'id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI', 'photos',
-  'businessStatus', 'utcOffsetMinutes', 'currentOpeningHours', 'userRatingCount', 'rating',
+  'businessStatus', 'utcOffsetMinutes',
 ];
+const fields = () => (timeRange ? [...FIELDS, 'currentOpeningHours'] : FIELDS);
 
 // 中にレストランがあるだけで検索に出てくる施設。先に除くと、その分お店が多く返る
 const NOT_FOOD = ['hotel', 'department_store', 'shopping_mall', 'movie_theater', 'tourist_attraction'];
@@ -649,6 +664,9 @@ const clock = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
 let timeRange = null; // { from, to } 0時からの分。to は翌日にまたがると 1440 を超える
 let found = null;     // 最後に検索したお店(時間で絞り込む前)
+let foundHours = false; // そのときに営業時間も取ったか
+const filtered = () => Boolean(timeRange && foundHours); // 今、時間で絞り込んだお店が出ているか
+const isClosed = shop => shop.place?.businessStatus === 'CLOSED_TEMPORARILY';
 
 // 指定した時間帯が今日のものか、もう過ぎていて明日のものか
 function rangeDay(place, now) {
@@ -678,9 +696,8 @@ function opensThroughRange(place, now = new Date()) {
 // 検索したお店を、時間の指定に合わせて地図に出す(API は使わない)
 function showFound() {
   closeCard();
-  const shops = timeRange ? found.filter(s => opensThroughRange(s.place)) : [...found];
-  // 営業中のお店を先に並べて、文字を優先して出す
-  if (!timeRange) shops.sort((a, b) => (a.hours?.open === false) - (b.hours?.open === false));
+  const shops = filtered() ? found.filter(s => opensThroughRange(s.place)) : [...found];
+  shops.sort((a, b) => isClosed(a) - isClosed(b)); // 休業中のお店は後ろにして、ほかの文字を優先して出す
   overlay.setShops(shops);
   if (shops.length) return setStatus('');
   collapse(false);
@@ -702,7 +719,9 @@ function setupTimeSelects() {
   };
   const apply = () => {
     timeRange = $('from').value === '' ? null : { from: Number($('from').value), to: Number($('to').value) };
-    if (found) showFound();
+    showLeft();
+    if (found && (foundHours || !timeRange)) showFound();
+    else hintSearch(); // 営業時間を取っていないので、検索し直してもらう
   };
   $('from').addEventListener('change', () => {
     const on = $('from').value !== '';
@@ -721,15 +740,17 @@ function setupTimeSelects() {
 
 let genre = null; // 選んでいるジャンル。null ならすべて
 
-function findPlaces(area) {
-  if (genre) {
+// api は nearby か text。普段は「すべて」を nearby、ジャンルを text で探し、枠がなくなったらもう片方で探す
+function findPlaces(api, area) {
+  if (api === 'text') {
     return Place.searchByText({
-      textQuery: genre.query, fields: FIELDS, locationRestriction: area, maxResultCount: 20, language: 'ja', region: 'jp',
+      textQuery: genre?.query ?? '飲食店', fields: fields(), locationRestriction: area,
+      maxResultCount: 20, language: 'ja', region: 'jp',
     });
   }
   return Place.searchNearby({
-    fields: FIELDS, locationRestriction: circleAround(area),
-    includedTypes: ['restaurant', 'meal_takeaway'], excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
+    fields: fields(), locationRestriction: circleAround(area), excludedPrimaryTypes: NOT_FOOD, maxResultCount: 20,
+    includedTypes: genre?.types.length ? genre.types : ['restaurant', 'meal_takeaway'],
   });
 }
 
@@ -741,12 +762,14 @@ async function search() {
   $('search').disabled = true;
   setStatus('検索中…');
   try {
-    if (!(await reserve(genre ? 'text' : 'nearby'))) {
-      if (id !== searchId) return;
+    const withHours = Boolean(timeRange);
+    const api = await reserveSearch();
+    if (id !== searchId) return;
+    if (!api) {
       collapse(false);
       return setStatus('検索の枠を使い切りました。次に増えるのは17時ごろです');
     }
-    const results = await Promise.all(quadrants(map.getBounds()).map(findPlaces));
+    const results = await Promise.all(halves(map.getBounds()).map(area => findPlaces(api, area)));
     if (id !== searchId) return;
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
     const shops = unique.filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY').map(p => ({
@@ -754,9 +777,10 @@ async function search() {
       genre: genreOf({
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
       }),
-      hours: hoursOf(p), place: p, reviews: p.userRatingCount, rating: p.rating, photos: p.photos?.slice(0, MAX_PHOTOS),
+      hours: hoursOf(p), place: p, photos: p.photos?.slice(0, MAX_PHOTOS),
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
     found = shops;
+    foundHours = withHours;
     showFound();
   } catch (e) {
     if (id === searchId) showError(e);
@@ -863,6 +887,11 @@ async function goTo(text) {
   }
   setStatus(`「${text}」を探しています…`);
   try {
+    if (!(await reserve('move'))) {
+      collapse(false);
+      setStatus('駅名・地名で移動できる回数を使い切りました。地図を指で動かしてください');
+      return false;
+    }
     const { places } = await Place.searchByText({
       textQuery: text, fields: ['location'], region: 'jp', maxResultCount: 1,
     });
