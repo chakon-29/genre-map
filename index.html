@@ -33,7 +33,7 @@
   .pin .name {
     position: absolute; visibility: hidden; width: max-content; max-width: 132px; color: var(--c);
     font-size: 12px; line-height: 1.25; white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-align: center;
-    text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 3px #fff, 1px 1px 1px #fff, -1px -1px 1px #fff, 1px -1px 1px #fff, -1px 1px 1px #fff;
+    padding: 1px 3px; border-radius: 5px; background: rgba(255,255,255,.82); /* 地図の文字に重なっても読めるように */
   }
   .pin.closed .name { color: #5c636a; }
   .pin[data-name] .name { visibility: visible; }
