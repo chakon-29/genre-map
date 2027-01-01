@@ -258,7 +258,7 @@ function createPin(shop) {
   const closed = isClosed(shop);
   el.className = closed ? 'pin closed' : 'pin';
   el.style.setProperty('--c', shop.genre.color);
-  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 臨時休業中' : ''}`);
+  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 営業時間外' : ''}`);
   const label = document.createElement('span');
   label.className = 'label';
   label.textContent = shop.genre.label;
@@ -306,11 +306,11 @@ function select(shop, el) {
   $('c-share').hidden = !shop.url || !navigator.share;
   $('c-share').onclick = () => navigator.share({ title: shop.name, url: shop.url }).catch(() => {});
   const now = shop.hours?.text ?? '';
-  $('c-hours').textContent = filtered() ? `${rangeText(shop)}は営業。今は${now}` : now;
+  $('c-hours').textContent = timeRange ? `${rangeText(shop)}は営業。今は${now}` : now;
   $('c-reviews').textContent = shop.reviews ? `口コミ ${shop.reviews}件` : ''; // サンプル表示のときだけ
   showPhotos([]);
   $('sheet').classList.remove('with-official');
-  $('sheet').classList.toggle('with-range', filtered());
+  $('sheet').classList.toggle('with-range', !!timeRange);
   $('official').hidden = true;
   $('official').replaceChildren();
   $('card').hidden = false;
@@ -370,9 +370,9 @@ function showOfficial(placeId) {
 }
 
 // 月ごとの回数の枠: [1日に使える回数, 毎日増える回数]。firestore.rules と同じにする。
-// _hours は営業時間も取る検索
-const LIMITS = { nearby: [690, 60], text: [500, 50], nearby_hours: [130, 12], text_hours: [130, 12] };
-const searchKinds = () => (genre ? ['text', 'nearby'] : ['nearby', 'text']).map(api => (timeRange ? `${api}_hours` : api));
+// _hours は営業時間も取る検索。ルールには、取らない検索の枠(nearby と text)も残してある
+const LIMITS = { nearby_hours: [130, 12], text_hours: [130, 12] };
+const searchKinds = () => (genre ? ['text_hours', 'nearby_hours'] : ['nearby_hours', 'text_hours']);
 const used = {}; // 今月使った回数
 const countingDay = () => new Date(Date.now() - 8 * 3600000); // 太平洋時間(UTC-8)で日付が変わる
 const allowed = kind => LIMITS[kind][0] + LIMITS[kind][1] * (countingDay().getUTCDate() - 1);
@@ -612,13 +612,12 @@ function circleAround({ south, west, north, east }) {
   return { center: { lat, lng }, radius: Math.min(50000, radius) };
 }
 
-// ここに挙げた項目だけなら料金区分は Pro(無料枠は検索の種類ごとに月5,000回)。
-// 営業時間や評価を1つでも足すと Enterprise(月1,000回)になるので、営業時間は時間を選んだときだけ足す
+// currentOpeningHours があると料金区分は Enterprise(無料枠は検索の種類ごとに月1,000回)。
+// ほかの項目だけなら Pro(月5,000回)
 const FIELDS = [
   'id', 'displayName', 'location', 'primaryType', 'primaryTypeDisplayName', 'types', 'googleMapsURI', 'photos',
-  'businessStatus', 'utcOffsetMinutes',
+  'businessStatus', 'utcOffsetMinutes', 'currentOpeningHours',
 ];
-const fields = () => (timeRange ? [...FIELDS, 'currentOpeningHours'] : FIELDS);
 
 // 中にレストランがあるだけで検索に出てくる施設。先に除くと、その分お店が多く返る
 const NOT_FOOD = ['hotel', 'department_store', 'shopping_mall', 'movie_theater', 'tourist_attraction'];
@@ -664,9 +663,8 @@ const clock = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
 let timeRange = null; // { from, to } 0時からの分。to は翌日にまたがると 1440 を超える
 let found = null;     // 最後に検索したお店(時間で絞り込む前)
-let foundHours = false; // そのときに営業時間も取ったか
-const filtered = () => Boolean(timeRange && foundHours); // 今、時間で絞り込んだお店が出ているか
-const isClosed = shop => shop.place?.businessStatus === 'CLOSED_TEMPORARILY';
+// 時間を指定したら、その時間に開いているお店だけなので、営業時間外として扱わない
+const isClosed = shop => !timeRange && shop.hours?.open === false;
 
 // 指定した時間帯が今日のものか、もう過ぎていて明日のものか
 function rangeDay(place, now) {
@@ -696,8 +694,8 @@ function opensThroughRange(place, now = new Date()) {
 // 検索したお店を、時間の指定に合わせて地図に出す(API は使わない)
 function showFound() {
   closeCard();
-  const shops = filtered() ? found.filter(s => opensThroughRange(s.place)) : [...found];
-  shops.sort((a, b) => isClosed(a) - isClosed(b)); // 休業中のお店は後ろにして、ほかの文字を優先して出す
+  const shops = timeRange ? found.filter(s => opensThroughRange(s.place)) : [...found];
+  shops.sort((a, b) => isClosed(a) - isClosed(b)); // 営業中のお店の文字を優先して出す
   overlay.setShops(shops);
   if (shops.length) return setStatus('');
   collapse(false);
@@ -719,9 +717,7 @@ function setupTimeSelects() {
   };
   const apply = () => {
     timeRange = $('from').value === '' ? null : { from: Number($('from').value), to: Number($('to').value) };
-    showLeft();
-    if (found && (foundHours || !timeRange)) showFound();
-    else hintSearch(); // 営業時間を取っていないので、検索し直してもらう
+    if (found) showFound();
   };
   $('from').addEventListener('change', () => {
     const on = $('from').value !== '';
@@ -744,12 +740,12 @@ let genre = null; // 選んでいるジャンル。null ならすべて
 function findPlaces(api, area) {
   if (api === 'text') {
     return Place.searchByText({
-      textQuery: genre?.query ?? '飲食店', fields: fields(), locationRestriction: area,
+      textQuery: genre?.query ?? '飲食店', fields: FIELDS, locationRestriction: area,
       maxResultCount: 20, language: 'ja', region: 'jp',
     });
   }
   return Place.searchNearby({
-    fields: fields(), locationRestriction: circleAround(area), maxResultCount: 20,
+    fields: FIELDS, locationRestriction: circleAround(area), maxResultCount: 20,
     ...(genre?.types.length
       ? { includedPrimaryTypes: genre.types }
       : { includedTypes: ['restaurant', 'meal_takeaway'], excludedPrimaryTypes: NOT_FOOD }),
@@ -764,7 +760,6 @@ async function search() {
   $('search').disabled = true;
   setStatus('検索中…');
   try {
-    const withHours = Boolean(timeRange);
     const api = await reserveSearch();
     if (id !== searchId) return;
     if (!api) {
@@ -782,7 +777,6 @@ async function search() {
       hours: hoursOf(p), place: p, photos: p.photos?.slice(0, MAX_PHOTOS),
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
     found = shops;
-    foundHours = withHours;
     showFound();
   } catch (e) {
     if (id === searchId) showError(e);
