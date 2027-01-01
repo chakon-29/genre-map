@@ -29,17 +29,14 @@
   .pin.closed { z-index: 0; background: #e3e5e8; color: #5c636a; } /* 営業中のピンの下に置く */
   .pin.closed .icon { filter: grayscale(1); opacity: .6; }
   .pin.closed .flag { filter: none; } /* 白黒だと国の区別がつかないので、薄くするだけ */
-  /* 店名。いつもピンの真下に出す。地図の地名と見分けられるように、ピンと同じ色の枠を付ける。
-     visibility で隠し、並べる前に大きさを測れるようにする */
-  .pin .name {
-    position: absolute; top: calc(100% + 1px); left: 50%; transform: translateX(-50%); visibility: hidden;
-    box-sizing: border-box; width: max-content; max-width: 150px; padding: 2px 7px;
-    border: 2px solid var(--c); border-radius: 8px; background: #fff; color: #1b1f23;
-    font-size: 13px; line-height: 1.25; white-space: normal; word-break: keep-all; overflow-wrap: anywhere;
-    text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  /* 口コミが多いお店。大きくして金色の枠を付け、ほかのピンより上に出す */
+  .pin.popular {
+    z-index: 2; height: 42px; padding: 0 13px 0 9px; border: 3px solid #ffc107; border-radius: 21px;
+    font-size: 15px; box-shadow: 0 0 0 1px rgba(90,65,0,.55), 0 2px 7px rgba(0,0,0,.45);
   }
-  .pin.named .name { visibility: visible; }
-  .pin.closed .name { border-color: #b6bbc1; color: #5c636a; }
+  .pin.popular .icon { font-size: 20px; }
+  .pin.popular.compact { width: 42px; padding: 0; }
+  .pin.popular.closed { z-index: 1; }
   .pin.selected { outline: 3px solid #24292e; z-index: 10; }
 
   #bar {
@@ -278,25 +275,18 @@
 const $ = id => document.getElementById(id);
 let selectedPin = null;
 
-const MANY_REVIEWS = 500; // 口コミがこれ以上あるお店は、地図に店名も出す
-
 function createPin(shop) {
   const el = document.createElement('button');
   const closed = isClosed(shop);
-  el.className = closed ? 'pin closed' : 'pin';
+  el.className = 'pin';
+  el.classList.toggle('closed', closed);
+  el.classList.toggle('popular', !!shop.popular);
   el.style.setProperty('--c', shop.genre.color);
-  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${closed ? ' 営業時間外' : ''}`);
+  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${shop.popular ? ' 口コミが多い' : ''}${closed ? ' 営業時間外' : ''}`);
   const label = document.createElement('span');
   label.className = 'label';
   label.textContent = shop.genre.label;
   el.append(iconOf(shop.genre), label);
-  el.dataset.reviews = shop.reviews ?? 0;
-  if (shop.reviews >= MANY_REVIEWS) {
-    const name = document.createElement('span');
-    name.className = 'name';
-    name.textContent = shop.name;
-    el.append(name);
-  }
   let down = null;
   el.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; });
   el.addEventListener('click', e => {
@@ -308,17 +298,16 @@ function createPin(shop) {
   return el;
 }
 
-// 文字は、ほかのピンに重ならないときだけ出す。重なるならアイコンだけにする
-const PIN_SIZE = 32;
+// 文字は、ほかのピンに重ならないときだけ出す。重なるならアイコンだけにする。先にあるピンの文字を優先する
 function layoutPins(items) {
   items.forEach(({ el }) => el.classList.remove('compact'));
   const widths = items.map(({ el }) => el.offsetWidth);
+  const heights = items.map(({ el }) => el.offsetHeight); // アイコンだけのときは、幅も同じ大きさになる
   const labeled = new Set();
-  const overlaps = (a, wa, b, wb) =>
-    Math.abs(a.x - b.x) < (wa + wb) / 2 + 2 && Math.abs(a.y - b.y) < PIN_SIZE + 2;
-  items.forEach((item, i) => {
-    const hit = items.some((other, j) => (
-      j !== i && overlaps(item, widths[i], other, labeled.has(j) ? widths[j] : PIN_SIZE)));
+  items.forEach((a, i) => {
+    const hit = items.some((b, j) => (
+      j !== i && Math.abs(a.x - b.x) < (widths[i] + (labeled.has(j) ? widths[j] : heights[j])) / 2 + 2
+      && Math.abs(a.y - b.y) < (heights[i] + heights[j]) / 2 + 2));
     if (!hit) labeled.add(i);
   });
   items.forEach(({ el, x, y }, i) => {
@@ -326,36 +315,6 @@ function layoutPins(items) {
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
   });
-  layoutNames(items, items.map((_, i) => (labeled.has(i) ? widths[i] : PIN_SIZE)));
-}
-
-// 店名が折り返すと札の右に余白が残るので、文字の幅に合わせて縮める
-function fitWidth(name) {
-  if (name.style.width || !name.offsetWidth) return;
-  const text = document.createRange();
-  text.selectNodeContents(name);
-  name.style.width = `${Math.ceil(text.getBoundingClientRect().width) + 19}px`; // 左右の余白と枠
-}
-
-// 店名は、ほかのピンや店名に重ならないときだけ、ピンの真下に出す。
-// 場所の取り合いになったら、営業中で口コミの多いお店を優先する
-function layoutNames(items, widths) {
-  const taken = items.map(({ x, y }, i) => ({ x, y, w: widths[i], h: PIN_SIZE }));
-  const isFree = (a, own) => taken.every((b, j) => (
-    j === own || Math.abs(a.x - b.x) >= (a.w + b.w) / 2 + 2 || Math.abs(a.y - b.y) >= (a.h + b.h) / 2 + 1));
-  const rank = ({ el }) => Number(el.dataset.reviews) - (el.classList.contains('closed') ? 1e9 : 0);
-  const order = items.map((_, i) => i).sort((a, b) => rank(items[b]) - rank(items[a]));
-  for (const i of order) {
-    const { el, x, y } = items[i];
-    const name = el.querySelector('.name');
-    el.classList.remove('named');
-    if (!name) continue;
-    fitWidth(name);
-    const box = { x, y: y + (PIN_SIZE + name.offsetHeight) / 2, w: name.offsetWidth, h: name.offsetHeight };
-    if (!isFree(box, i)) continue;
-    el.classList.add('named');
-    taken.push(box);
-  }
 }
 
 function select(shop, el) {
@@ -755,12 +714,22 @@ function opensThroughRange(place, now = new Date()) {
   return true;
 }
 
+// 口コミが多く、チェーンでないお店を目立たせる。大きな街では半分以上が当てはまるので、多い順に絞る
+const MANY_REVIEWS = 500;
+const MAX_POPULAR = 10;
+function markPopular(shops) {
+  const popular = new Set(shops.filter(s => s.reviews >= MANY_REVIEWS && !isChain(s.name))
+    .sort((a, b) => b.reviews - a.reviews).slice(0, MAX_POPULAR));
+  for (const shop of shops) shop.popular = popular.has(shop);
+}
+
 // 検索したお店を、時間とチェーンの指定に合わせて地図に出す(API は使わない)
 function showFound() {
   closeCard();
   const chain = $('chain').value; // '' はすべて、only はチェーンだけ、not はチェーン以外
   const shops = found.filter(s => (!timeRange || opensThroughRange(s.place)) && (!chain || isChain(s.name) === (chain === 'only')));
-  shops.sort((a, b) => isClosed(a) - isClosed(b)); // 営業中のお店の文字を優先して出す
+  markPopular(shops);
+  shops.sort((a, b) => isClosed(a) - isClosed(b) || b.popular - a.popular); // 営業中と、口コミの多いお店の文字を優先して出す
   overlay.setShops(shops);
   if (shops.length) return setStatus('');
   collapse(false);

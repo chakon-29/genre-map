@@ -28,6 +28,7 @@
   .legend { margin: 12px 0; padding: 0; list-style: none; }
   .legend li { display: grid; grid-template-columns: 124px 1fr; align-items: center; margin: 0 0 10px; }
   .legend .pin { justify-self: start; }
+  .pin.popular { height: 40px; padding: 0 12px 0 9px; border: 3px solid #ffc107; border-radius: 20px; font-size: 14px; box-shadow: 0 0 0 1px rgba(90,65,0,.55), 0 2px 7px rgba(0,0,0,.45); }
   .steps { margin: 20px 0; padding: 0; list-style: none; counter-reset: step; }
   .steps li { position: relative; margin: 0 0 16px; padding-left: 42px; counter-increment: step; }
   .steps li::before {
@@ -70,8 +71,8 @@
   <li><span class="pin" style="--c:#1463a5">🍣 寿司</span> 青は魚</li>
   <li><span class="pin" style="--c:#9a5b00">🍜 ラーメン</span> 黄土色は麺</li>
   <li><span class="pin closed">🍜 ラーメン</span> 薄い灰色は営業時間外</li>
+  <li><span class="pin popular" style="--c:#9a5b00">🍜 ラーメン</span> 金の枠は口コミが多い</li>
 </ul>
-<p>口コミが500件以上のお店は、店名も出ます。お店が近くに集まっていて出ないときは、地図を拡大してください。</p>
 <p>ほかの色は、<a href="#list" id="to-list">ジャンル一覧</a>にあります。</p>
 
 <h2>困ったとき・もっと知りたいとき</h2>
@@ -85,6 +86,11 @@
 <summary>時間を選ぶと、どのお店が出る？</summary>
 <p>選んだ時間帯に、ずっと開いているお店だけが出ます。今日のその時間がもう過ぎていれば、明日の営業時間で調べます。営業時間が登録されていないお店は出ません。</p>
 <p>検索したあとに時間を選ぶと、すぐに絞り込まれます。時間を選ばなければ、閉まっているお店も灰色で出ます。</p>
+</details>
+<details>
+<summary>金の枠が付くのはどのお店？</summary>
+<p>口コミが500件以上あって、チェーンではないお店です。多いときは、出ているお店の中で口コミの多い10件に付きます。</p>
+<p>店名と口コミの件数は、ピンをタップすると見られます。</p>
 </details>
 <details>
 <summary>チェーンはどう見分けている？</summary>
