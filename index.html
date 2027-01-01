@@ -84,6 +84,12 @@
     gap: 6px;
   }
   .live #actions { display: flex; }
+  #left {
+    position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); padding: 3px 10px; border-radius: 12px;
+    background: #fff; color: #24292e; font-size: 13px; font-weight: 600; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  }
+  #left[hidden] { display: none; }
+  #left.few { color: #b3261e; }
   #actions .btn { padding: 0 14px; white-space: nowrap; }
 
   #status {
@@ -197,6 +203,7 @@
 </div>
 <div id="status" role="status"></div>
 <div id="actions">
+  <span id="left" hidden></span>
   <button class="btn primary" id="search">お店を検索</button>
 </div>
 <button class="btn" id="layer" aria-label="航空写真" aria-pressed="false">
@@ -362,13 +369,37 @@ function showOfficial(placeId) {
   });
 }
 
+// 検索ボタンの上に、今日の残り回数(使う人みんなの合計)を出す。制限なしのときは何も出さない。
+// 数字(1日に68回、毎日6回ずつ増える)は firestore.rules と同じにする
+const used = {}; // 今月使った回数
+const countingDay = () => new Date(Date.now() - 8 * 3600000); // 太平洋時間(UTC-8)で日付が変わる
+function showLeft() {
+  const count = used[genre ? 'text' : 'nearby'];
+  $('left').hidden = count === undefined;
+  if (count === undefined) return;
+  const left = Math.max(0, 68 + 6 * (countingDay().getUTCDate() - 1) - count);
+  $('left').textContent = left ? `今日あと${left}回` : '今日の分は終わりました';
+  $('left').classList.toggle('few', left <= 10);
+}
+async function loadLeft() {
+  const { enabled, projectId, apiKey } = window.USAGE_COUNTER || {};
+  if (!enabled || !projectId || !apiKey) return;
+  const month = countingDay().toISOString().slice(0, 7);
+  await Promise.all(['nearby', 'text'].map(async kind => {
+    const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${kind}/${month}?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok && res.status !== 404) throw new Error(`残り回数を読めませんでした(${res.status})`);
+    used[kind] ??= res.ok ? Number((await res.json()).fields.count.integerValue) : 0; // 404 は今月まだ0回
+  }));
+  showLeft();
+}
+
 // 料金がかかる操作の前に、全員で共有している今月の回数を1増やす。
 // kind は photo(写真)、nearby(すべてのジャンルの検索)、text(ジャンルを選んだ検索)。
 // 枠が残っているかは Firestore のルール(firestore.rules)が判断し、なければ拒否される。
 async function reserve(kind) {
   const { enabled, projectId, apiKey } = window.USAGE_COUNTER || {};
   if (!enabled || !projectId || !apiKey) return true; // 制限なし
-  const month = new Date(Date.now() - 8 * 3600000).toISOString().slice(0, 7);
+  const month = countingDay().toISOString().slice(0, 7);
   const root = `projects/${projectId}/databases/(default)/documents`;
   const res = await fetch(`https://firestore.googleapis.com/v1/${root}:commit?key=${encodeURIComponent(apiKey)}`, {
     method: 'POST',
@@ -378,8 +409,17 @@ async function reserve(kind) {
       fieldTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }],
     } }] }),
   });
-  if (res.ok) return true;
-  if (res.status === 403) return false;
+  if (res.ok) {
+    const { writeResults } = await res.json();
+    used[kind] = Number(writeResults[0].transformResults[0].integerValue);
+    showLeft();
+    return true;
+  }
+  if (res.status === 403) {
+    used[kind] = Infinity;
+    showLeft();
+    return false;
+  }
   throw new Error(`使用回数を記録できませんでした(${res.status})`);
 }
 
@@ -731,6 +771,7 @@ function setGenre(next) {
   const name = genre ? [iconOf(genre), ` ${genre.label}`] : ['すべて'];
   $('genre-name').replaceChildren('ジャンル: ', ...name);
   $('search').replaceChildren(...(genre ? [iconOf(genre), ` ${genre.label}を検索`] : ['お店を検索']));
+  showLeft();
   hintSearch();
 }
 
@@ -780,6 +821,7 @@ let userActed = false; // 現在地を待つ間に操作されたら、地図を
 // 開いたとき: 現在地に移動する。使えなければ東京駅のまま。
 // 検索の回数を節約するため、お店はボタンが押されるまで探さない
 async function start() {
+  loadLeft().catch(console.error); // 読めなくても検索はできる
   setStatus('現在地を確認しています…');
   const location = await getLocation().catch(() => null);
   if (location) overlay.setMe(location);

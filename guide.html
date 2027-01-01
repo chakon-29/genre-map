@@ -47,9 +47,6 @@
   a { color: #1a5fb4; }
   table { width: 100%; margin: 12px 0; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
   th, td { padding: 8px 6px; border-bottom: 1px solid #d8dee4; text-align: left; }
-  #left { margin: 12px 0; padding: 14px; border-radius: 10px; background: #e9edf0; }
-  #left p { margin: 0; }
-  #left strong { font-size: 20px; }
   .back {
     display: block; margin-top: 32px; padding: 12px; border-radius: 24px; background: #24292e; color: #fff;
     text-align: center; text-decoration: none; font-weight: 600;
@@ -114,7 +111,7 @@
 </details>
 <details id="limit">
 <summary>検索できる回数</summary>
-<div id="left"><p>回数を確認しています…</p></div>
+<p><b>今は回数の制限はありません。</b>2027年4月ごろに始める予定です。始まると、検索ボタンの上に「今日あと48回」のように出ます。</p>
 <p>お店の情報はGoogleから取得しています。無料で取得できる回数は毎月決まっていて、それを使う人みんなで分け合います。</p>
 <table>
   <tr><th></th><th>Googleの無料枠</th><th>使える回数</th></tr>
@@ -133,8 +130,7 @@
 <p class="ask">使いにくいところや、ほしい機能は <a href="https://docs.google.com/forms/d/e/1FAIpQLSfHic4erm7VLHIuvpfzuXvnv1zCSYI1cxjcbjArmGtw-WHwvg/viewform" target="_blank" rel="noopener">問い合わせフォーム</a> から教えてください。</p>
 
 <a class="back" href="./">地図に戻る</a>
-<!-- config.js と genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
-<script src="config.js?v=14c584bd"></script>
+<!-- genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
 <script src="genres.js?v=92cd6cc6"></script>
 <script>
   for (const [group, name] of Object.entries(GROUP_NAMES)) {
@@ -151,31 +147,6 @@
     }
     document.getElementById('genres').append(h, box);
   }
-
-  // 今日の残り回数。数え方と数字(1日に68回、毎日6回ずつ増える)は firestore.rules と同じにする
-  async function searchesLeft(kind) {
-    const { projectId, apiKey } = USAGE_COUNTER;
-    const now = new Date(Date.now() - 8 * 3600000); // 太平洋時間(UTC-8)で日付が変わる
-    const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${kind}/${now.toISOString().slice(0, 7)}?key=${encodeURIComponent(apiKey)}`);
-    if (!res.ok && res.status !== 404) throw new Error(`残り回数を読めませんでした(${res.status})`);
-    const used = res.ok ? Number((await res.json()).fields.count.integerValue) : 0; // 404 は今月まだ0回
-    return Math.max(0, 68 + 6 * (now.getUTCDate() - 1) - used);
-  }
-  async function showLeft() {
-    const left = document.getElementById('left');
-    if (!window.USAGE_COUNTER?.enabled) {
-      left.innerHTML = '<p><b>今は回数の制限はありません。</b>2027年4月ごろに始める予定です。始まると、今日の残り回数がここに出ます。</p>';
-      return;
-    }
-    try {
-      const [all, genre] = await Promise.all(['nearby', 'text'].map(searchesLeft));
-      left.innerHTML = `<p>今日の残り（みんなの合計）</p><p>「すべて」で検索: <strong>${all}</strong> 回</p><p>ジャンルを選んで検索: <strong>${genre}</strong> 回</p><p>毎日17時ごろに、それぞれ6回ずつ増えます。使わなかった分は、同じ月のうちは翌日も使えます。</p>`;
-    } catch (e) {
-      console.error(e);
-      left.innerHTML = '<p>残り回数を確認できませんでした。時間をおいて、ページを開き直してください。</p>';
-    }
-  }
-  showLeft();
 
   // たたんであるジャンル一覧を開いてから移動する
   document.getElementById('to-list').addEventListener('click', () => { document.getElementById('list').open = true; });
