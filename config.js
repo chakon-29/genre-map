@@ -5,8 +5,9 @@
 //   - 1日あたりの利用上限
 window.GOOGLE_MAPS_API_KEY = 'AIzaSyAjwR4vltpwK-FYuJ0U8y3l6HJe2KL-nHs';
 
-// 写真の枚数を数える Firebase の設定。apiKey が空なら枚数の制限なし
-window.PHOTO_COUNTER = {
+// 写真と検索の回数を数えて止める Firebase の設定。enabled が false のうちは制限なし
+window.USAGE_COUNTER = {
+  enabled: false,
   projectId: 'genre-map-counter',
   apiKey: '',
 };

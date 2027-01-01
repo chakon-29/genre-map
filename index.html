@@ -263,24 +263,25 @@ function select(shop, el) {
   $('card').hidden = false;
 }
 
-// 写真を1枚読み込む前に、全員で共有している今月の枚数を1増やす。
+// 料金がかかる操作の前に、全員で共有している今月の回数を1増やす。
+// kind は photo(写真)、nearby(すべてのジャンルの検索)、text(ジャンルを選んだ検索)。
 // 枠が残っているかは Firestore のルール(firestore.rules)が判断し、なければ拒否される。
-async function reservePhoto() {
-  const { projectId, apiKey } = window.PHOTO_COUNTER || {};
-  if (!projectId || !apiKey) return true; // 未設定なら制限なし
+async function reserve(kind) {
+  const { enabled, projectId, apiKey } = window.USAGE_COUNTER || {};
+  if (!enabled || !projectId || !apiKey) return true; // 制限なし
   const month = new Date(Date.now() - 8 * 3600000).toISOString().slice(0, 7);
   const root = `projects/${projectId}/databases/(default)/documents`;
   const res = await fetch(`https://firestore.googleapis.com/v1/${root}:commit?key=${encodeURIComponent(apiKey)}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ writes: [{ transform: {
-      document: `${root}/usage/${month}`,
+      document: `${root}/${kind}/${month}`,
       fieldTransforms: [{ fieldPath: 'count', increment: { integerValue: '1' } }],
     } }] }),
   });
   if (res.ok) return true;
   if (res.status === 403) return false;
-  throw new Error(`写真の枚数を記録できませんでした(${res.status})`);
+  throw new Error(`使用回数を記録できませんでした(${res.status})`);
 }
 
 // 写真は横に並べ、見えたものだけ読み込む(1枚ごとに料金の対象になるため)
@@ -311,7 +312,7 @@ function showPhotos(photos, name) {
     fig.append(img, caption);
     fig.load = async () => {
       try {
-        if (await reservePhoto()) img.src = photo.getURI({ maxWidth: 800, maxHeight: 600 });
+        if (await reserve('photo')) img.src = photo.getURI({ maxWidth: 800, maxHeight: 600 });
         else caption.textContent = '写真の枠を使い切りました。次に増えるのは17時ごろです';
       } catch (e) { // 数えられないときは、上限を守るために読み込まない
         console.error(e);
@@ -516,6 +517,11 @@ async function search() {
   $('search').disabled = true;
   setStatus('検索中…');
   try {
+    if (!(await reserve(genre ? 'text' : 'nearby'))) {
+      if (id !== searchId) return;
+      collapse(false);
+      return setStatus('検索の枠を使い切りました。次に増えるのは17時ごろです');
+    }
     const results = await Promise.all(quadrants(map.getBounds()).map(findPlaces));
     if (id !== searchId) return;
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];

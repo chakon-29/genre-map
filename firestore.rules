@@ -1,27 +1,33 @@
 rules_version = '2';
-// 今月読み込んだ写真の枚数だけを数える。1枚につき1ずつしか増やせない。
-// 使える枚数 = 33枚 × その月の日数。余りは翌日に繰り越し、990枚で止まる。
-// 日付は Google の無料枠の切り替わりに合わせて太平洋時間(UTC-8)で数える。
 service cloud.firestore {
   match /databases/{database}/documents {
+    // 無料枠の切り替わりに合わせて、太平洋時間(UTC-8)で数える
     function now() {
       return request.time - duration.value(8, 'h');
     }
     function thisMonth() {
       return string(now().year()) + (now().month() < 10 ? '-0' : '-') + string(now().month());
     }
-    function allowance() {
-      return now().day() > 30 ? 990 : 33 * now().day();
+    // 今月の合計を1ずつ増やせる。上限は等差数列: 初項 first、公差 step
+    function canCount(month, first, step) {
+      return month == thisMonth()
+        && request.resource.data.keys().hasOnly(['count'])
+        && request.resource.data.count == (resource == null ? 0 : resource.data.count) + 1
+        && request.resource.data.count <= first + step * (now().day() - 1);
     }
-    match /usage/{month} {
+    // 写真: 1日300枚から毎日23枚ずつ増え、31日に990枚
+    match /photo/{month} {
       allow get: if true;
-      allow create: if month == thisMonth()
-        && request.resource.data.keys().hasOnly(['count'])
-        && request.resource.data.count == 1;
-      allow update: if month == thisMonth()
-        && request.resource.data.keys().hasOnly(['count'])
-        && request.resource.data.count == resource.data.count + 1
-        && request.resource.data.count <= allowance();
+      allow create, update: if canCount(month, 300, 23);
+    }
+    // 検索: 1日68回から毎日6回ずつ増え、31日に248回(1回でAPIを4回使うので992回)
+    match /nearby/{month} {
+      allow get: if true;
+      allow create, update: if canCount(month, 68, 6);
+    }
+    match /text/{month} {
+      allow get: if true;
+      allow create, update: if canCount(month, 68, 6);
     }
   }
 }
