@@ -162,6 +162,8 @@
   .choice[aria-pressed="true"] { outline: 3px solid #24292e; outline-offset: 2px; }
   #card h2 { margin: 0 40px 6px 0; font-size: 18px; line-height: 1.4; }
   #card p { margin: 0 0 6px; font-size: 15px; }
+  .with-official :is(#c-name, #c-reviews, #c-link), .with-official:not(.with-range) #c-hours { display: none; }
+  #card .with-official #c-genre { margin-right: 40px; font-size: 17px; font-weight: 700; }
   #card a { color: #1a5fb4; font-size: 15px; }
   #close { position: absolute; z-index: 1; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; background: none; font-size: 22px; cursor: pointer; }
 </style>
@@ -306,6 +308,8 @@ function select(shop, el) {
   $('c-hours').textContent = timeRange ? `${rangeText(shop)}は営業。今は${now}` : now;
   $('c-reviews').textContent = `${shop.rating ? `★${shop.rating.toFixed(1)} ` : ''}口コミ ${shop.reviews ?? 0}件`;
   showPhotos([]);
+  $('sheet').classList.remove('with-official');
+  $('sheet').classList.toggle('with-range', !!timeRange);
   $('official').hidden = true;
   $('official').replaceChildren();
   $('card').hidden = false;
@@ -314,10 +318,10 @@ function select(shop, el) {
   keepPinVisible(el);
   showOfficial(shop.place.id).then(ok => {
     if (selectedPin !== el) return;
-    $('c-reviews').hidden = ok; // 公式パーツの中に星と口コミが出るので、重ねて出さない
+    // 店名・営業時間・星・Google Map へのボタンは公式パーツの中にもあるので、重ねて出さない
+    $('sheet').classList.toggle('with-official', ok);
     if (!ok) showPhotos(shop.photos ?? [], shop.name);
   });
-  $('c-reviews').hidden = false;
 }
 
 // 現在地からの徒歩の目安。直線距離の1.3倍を、1分80mで歩くとして計算する
