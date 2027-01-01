@@ -93,11 +93,25 @@
     background: #fff; box-shadow: 0 2px 14px rgba(0,0,0,.3);
   }
   #card[hidden] { display: none; }
-  #photo { margin: -16px -18px 12px; }
-  #photo[hidden] { display: none; }
-  #photo img { display: block; width: 100%; height: 170px; object-fit: cover; border-radius: 14px 14px 0 0; background: #e9edf0; }
-  #photo figcaption { padding: 4px 18px 0; font-size: 12px; color: #5c636a; }
-  #photo figcaption a { font-size: 12px; color: inherit; }
+  #photos { position: relative; margin: -16px -18px 12px; }
+  #photos[hidden] { display: none; }
+  #strip {
+    display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior: contain; touch-action: pan-x;
+    scrollbar-width: none; border-radius: 14px 14px 0 0;
+  }
+  #strip::-webkit-scrollbar { display: none; }
+  #strip figure { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+  #strip img { display: block; width: 100%; height: 190px; object-fit: cover; background: #e9edf0; }
+  #strip figcaption { padding: 4px 18px 0; font-size: 12px; color: #5c636a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #strip figcaption a { font-size: 12px; color: inherit; }
+  #count { position: absolute; left: 12px; top: 12px; padding: 3px 10px; border-radius: 12px; background: rgba(36,41,46,.8); color: #fff; font-size: 12px; }
+  .turn {
+    position: absolute; top: 73px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255,255,255,.9);
+    color: #24292e; font-size: 22px; line-height: 1; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.3);
+  }
+  .turn:disabled { display: none; }
+  #prev { left: 8px; }
+  #next { right: 8px; }
   #card.has-photo #close { background: #fff; border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   #picker {
     width: min(480px, 100%); max-width: none; max-height: 80%; margin: auto auto 0; padding: 18px 18px calc(24px + env(safe-area-inset-bottom));
@@ -116,7 +130,7 @@
   #card h2 { margin: 0 40px 6px 0; font-size: 18px; line-height: 1.4; }
   #card p { margin: 0 0 6px; font-size: 15px; }
   #card a { color: #1a5fb4; font-size: 15px; }
-  #close { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; background: none; font-size: 22px; cursor: pointer; }
+  #close { position: absolute; z-index: 1; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; background: none; font-size: 22px; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -154,10 +168,12 @@
 
 <section id="card" hidden>
   <button id="close" aria-label="閉じる">×</button>
-  <figure id="photo" hidden>
-    <img id="photo-img" alt="">
-    <figcaption>写真: <a id="photo-by" target="_blank" rel="noopener"></a></figcaption>
-  </figure>
+  <div id="photos" hidden>
+    <div id="strip"></div>
+    <span id="count"></span>
+    <button class="turn" id="prev" aria-label="前の写真">‹</button>
+    <button class="turn" id="next" aria-label="次の写真">›</button>
+  </div>
   <h2 id="c-name"></h2>
   <p id="c-genre"></p>
   <p id="c-reviews"></p>
@@ -229,30 +245,65 @@ async function select(shop, el) {
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
   $('c-reviews').textContent = '口コミ数を取得中…';
-  showPhoto(null);
+  showPhotos([]);
   $('card').hidden = false;
   try {
-    const { reviews, photo } = await shop.details();
+    const { reviews, photos } = await shop.details();
     if (selectedPin !== el) return;
     $('c-reviews').textContent = `口コミ ${reviews ?? 0}件`;
-    showPhoto(photo, shop.name);
+    showPhotos(photos ?? [], shop.name);
   } catch (e) {
     console.error(e);
     if (selectedPin === el) $('c-reviews').textContent = '口コミ数と写真を取得できませんでした';
   }
 }
 
-// 写真には撮影者の名前を必ず添える(Google の規約)
-function showPhoto(photo, name) {
-  $('photo').hidden = !photo;
-  $('card').classList.toggle('has-photo', !!photo);
-  $('photo-img').removeAttribute('src');
-  if (!photo) return;
-  const by = photo.authorAttributions?.[0];
-  $('photo-img').src = photo.getURI({ maxWidth: 800, maxHeight: 600 });
-  $('photo-img').alt = `${name}の写真`;
-  $('photo-by').textContent = by?.displayName ?? 'Google Map';
-  if (by?.uri) $('photo-by').href = by.uri; else $('photo-by').removeAttribute('href');
+// 写真は横に並べ、見えたものだけ読み込む(1枚ごとに料金の対象になるため)
+// Google の規約で、写真には撮影者の名前を必ず添える
+const photoLoader = new IntersectionObserver(entries => {
+  for (const { isIntersecting, target } of entries) {
+    if (!isIntersecting) continue;
+    photoLoader.unobserve(target);
+    target.load();
+  }
+}, { threshold: 0.05 });
+
+function showPhotos(photos, name) {
+  photoLoader.disconnect();
+  $('photos').hidden = !photos.length;
+  $('card').classList.toggle('has-photo', photos.length > 0);
+  $('strip').replaceChildren(...photos.map((photo, i) => {
+    const fig = document.createElement('figure');
+    const img = document.createElement('img');
+    img.alt = `${name}の写真 ${i + 1}`;
+    const caption = document.createElement('figcaption');
+    const by = photo.authorAttributions?.[0];
+    const link = document.createElement(by?.uri ? 'a' : 'span');
+    link.textContent = by?.displayName ?? 'Google Map';
+    if (by?.uri) Object.assign(link, { href: by.uri, target: '_blank', rel: 'noopener' });
+    caption.append('写真: ', link);
+    fig.append(img, caption);
+    fig.load = () => { img.src = photo.getURI({ maxWidth: 800, maxHeight: 600 }); };
+    return fig;
+  }));
+  $('strip').scrollLeft = 0;
+  updateCount();
+  for (const fig of $('strip').children) photoLoader.observe(fig);
+}
+
+function photoIndex() {
+  return Math.round($('strip').scrollLeft / ($('strip').clientWidth || 1));
+}
+
+function updateCount() {
+  const total = $('strip').children.length, i = photoIndex();
+  $('count').textContent = `${i + 1} / ${total}`;
+  $('prev').disabled = i <= 0;
+  $('next').disabled = i >= total - 1;
+}
+
+function turnPhoto(step) {
+  $('strip').scrollTo({ left: (photoIndex() + step) * $('strip').clientWidth, behavior: 'smooth' });
 }
 
 function closeCard() {
@@ -413,7 +464,7 @@ async function search() {
       }),
       details: async () => {
         await p.fetchFields({ fields: ['userRatingCount', 'photos'] });
-        return { reviews: p.userRatingCount, photo: p.photos?.[0] };
+        return { reviews: p.userRatingCount, photos: p.photos };
       },
     })).filter(s => s.genre && (!genre || s.genre.label === genre.label));
     overlay.setShops(shops);
@@ -579,7 +630,9 @@ for (const id of ['bar', 'status']) {
 document.addEventListener('gesturestart', e => e.preventDefault());
 
 $('close').addEventListener('click', closeCard);
-$('photo-img').addEventListener('error', () => { if ($('photo-img').getAttribute('src')) showPhoto(null); });
+$('strip').addEventListener('scroll', updateCount, { passive: true });
+$('prev').addEventListener('click', () => turnPhoto(-1));
+$('next').addEventListener('click', () => turnPhoto(1));
 $('search').addEventListener('click', searchWithConditions);
 $('genre').addEventListener('click', openPicker);
 $('picker').addEventListener('click', e => { // × か、外側を押したら閉じる
