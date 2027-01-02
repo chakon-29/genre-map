@@ -610,6 +610,9 @@ function setReady(on) {
   for (const el of [$('search'), $('locate'), $('layer'), $('goto').querySelector('button')]) el.disabled = !on;
 }
 
+// 現在地の印(丸と名札)を地図に出すか。ピンと重なって見づらいという声があり、いったん消している
+const SHOW_ME = false;
+
 async function initMap() {
   const { Map, OverlayView } = await google.maps.importLibrary('maps');
   ({ Place } = await google.maps.importLibrary('places'));
@@ -650,6 +653,7 @@ async function initMap() {
     }
     onRemove() { this.layer.remove(); }
     setMe(location) {
+      if (!SHOW_ME) return;
       if (!this.me) {
         const make = className => Object.assign(document.createElement('div'), { className });
         this.me = { dot: make('me'), line: make('me-line'), label: make('me-label') };
