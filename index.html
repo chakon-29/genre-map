@@ -93,7 +93,18 @@
   }
   .live #time { display: flex; }
   #time select { height: 40px; min-width: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
-  #time select:disabled { visibility: hidden; }
+  #time select:disabled { display: none; }
+  #time-name { white-space: nowrap; }
+  @media (max-width: 400px) { /* 「〜まで」も出るときは、幅が足りないので見出しを省く */
+    #time:has(#to:enabled) { gap: 2px; padding-left: 10px; }
+    #time:has(#to:enabled) #time-name { display: none; }
+  }
+  #open-now {
+    flex: none; height: 32px; margin: 0 -8px 0 auto; padding: 0 12px; border: 1px solid #8b939b; border-radius: 16px;
+    background: #fff; color: #24292e; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; position: relative;
+  }
+  #open-now::after { content: ''; position: absolute; inset: -7px 0; } /* 押せる範囲を広げる */
+  #open-now[aria-pressed="true"] { border-color: #24292e; background: #24292e; color: #fff; }
   #actions {
     display: none; position: fixed; left: 50%; translate: -50% 0; bottom: calc(32px + env(safe-area-inset-bottom)); z-index: 15;
     gap: 6px;
@@ -109,7 +120,7 @@
 
   #status {
     position: fixed; top: calc(66px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 20;
-    max-width: calc(100% - 24px); padding: 7px 14px; border-radius: 8px;
+    width: max-content; max-width: calc(100% - 24px); padding: 7px 14px; border-radius: 8px;
     background: rgba(36,41,46,.88); color: #fff; font-size: 13px; line-height: 1.4;
   }
   #status:empty { display: none; }
@@ -217,10 +228,11 @@
     </select>
   </div>
   <div id="time" role="group" aria-label="営業時間で絞り込む">
-    <span>時間:</span>
+    <span id="time-name">時間:</span>
     <select id="from" autocomplete="off" aria-label="何時から"></select>
     <span id="tilde" hidden>〜</span>
     <select id="to" autocomplete="off" aria-label="何時まで" disabled></select>
+    <button id="open-now" aria-pressed="false">営業中だけ</button>
   </div>
 </div>
 <div id="status" role="status"></div>
@@ -270,7 +282,7 @@
 <!-- config.js、chains.js、genres.js を変えたら v も変える(古いファイルが使われるのを防ぐ) -->
 <script src="config.js?v=14c584bd"></script>
 <script src="chains.js?v=5aa53e23"></script>
-<script src="genres.js?v=92cd6cc6"></script>
+<script src="genres.js?v=8aa8cdb0"></script>
 <script>
 // ---------- 1. ピンの描画(サンプルと本番で共通) ----------
 const $ = id => document.getElementById(id);
@@ -327,7 +339,8 @@ function select(shop, el) {
   el.classList.add('selected');
   $('c-name').textContent = shop.name;
   const walk = walkMinutes(shop);
-  $('c-genre').replaceChildren(iconOf(shop.genre), ` ${shop.genre.label}${walk ? ` ・ 徒歩約${walk}分` : ''}`);
+  $('c-genre').replaceChildren(iconOf(shop.genre),
+    ` ${genresToList(shop.genre, shop.genres).map(g => g.label).join('・')}${walk ? `(徒歩約${walk}分)` : ''}`);
   $('c-link').hidden = !shop.url;
   if (shop.url) $('c-link').href = shop.url;
   $('c-share').hidden = !shop.url || !navigator.share;
@@ -542,7 +555,8 @@ const SAMPLE = [
 function startDemo() {
   setStatus('サンプル表示です(架空のお店)');
   const pins = SAMPLE.map(([name, type, px, py, n]) => {
-    const el = createPin({ name, genre: genreOf({ primaryType: type, name }), reviews: n });
+    const genres = genresOf({ primaryType: type, name });
+    const el = createPin({ name, genre: genres[0], genres, reviews: n });
     $('demo').append(el);
     return { el, px, py };
   });
@@ -702,6 +716,7 @@ function hoursOf(place, now = new Date()) {
 const clock = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
 let timeRange = null; // { from, to } 0時からの分。to は翌日にまたがると 1440 を超える
+let openNow = false;  // 今開いている店だけを出すか
 let found = null;     // 最後に検索したお店(時間で絞り込む前)
 let foundGenre = null; // そのときに選んでいたジャンル
 // 時間を指定したら、その時間に開いているお店だけなので、営業時間外として扱わない
@@ -772,17 +787,21 @@ function markPopular(shops) {
 function showFound() {
   closeCard();
   const chain = $('chain').value; // '' はすべて、only はチェーンだけ、not はチェーン以外
-  const shops = found.filter(s => (!timeRange || opensInRange(s.place)) && (!chain || isChain(s.name) === (chain === 'only')));
+  for (const s of found) s.hours = hoursOf(s.place); // 検索してから時間がたっていることもある
+  const ofKind = found.filter(s => !chain || isChain(s.name) === (chain === 'only'));
+  const shops = ofKind.filter(s => (timeRange ? opensInRange(s.place) : !openNow || s.hours?.open));
+  const unknown = timeRange || openNow ? ofKind.filter(s => !s.hours).length : 0;
+  const note = unknown ? `営業時間が分からない${unknown}店は、出していません` : '';
   markPopular(shops);
   shops.sort((a, b) => isClosed(a) - isClosed(b) || b.popular - a.popular); // 営業中と、口コミの多いお店の文字を優先して出す
   overlay.setShops(shops);
   if (foundGenre !== genre) return hintSearch(); // ジャンルを変えたあと、まだ検索していない
-  if (shops.length) return setStatus('');
+  if (shops.length) return setStatus(note);
   collapse(false);
   const kind = { only: 'チェーンの', not: 'チェーン以外の' }[chain] ?? '';
   const what = kind + (genre ? `「${genre.label}」` : 'お店');
   setStatus(found.length
-    ? `${timeRange ? `${rangeText(found[0])}に開いている` : ''}${what}は、この範囲にありません`
+    ? `${timeRange ? `${rangeText(found[0])}に開いている` : openNow ? '今開いている' : ''}${what}は、この範囲にありません${note && `。${note}`}`
     : `この範囲に${what}は見つかりませんでした。地図を広げるか、動かしてみてください`);
 }
 
@@ -796,21 +815,32 @@ function setupTimeSelects() {
       $('to').append(option(m, m === 1440 ? '24:00' : m > 1440 ? `翌${clock(m % 1440)}` : clock(m)));
     }
   };
+  const setOpenNow = on => {
+    openNow = on;
+    $('open-now').setAttribute('aria-pressed', String(on));
+  };
   const apply = () => {
     timeRange = $('from').value === '' ? null : { from: Number($('from').value), to: Number($('to').value) };
     if (found) showFound();
   };
-  $('from').addEventListener('change', () => {
+  const changeFrom = () => {
     const on = $('from').value !== '';
     $('to').disabled = !on;
     $('tilde').hidden = !on;
     if (on) {
+      setOpenNow(false); // 時間の指定と「営業中だけ」は、どちらか片方
       const from = Number($('from').value);
       const length = timeRange ? timeRange.to - timeRange.from : 60; // 長さを保つ。最初は1時間
       fillTo(from);
       $('to').value = from + length;
     }
     apply();
+  };
+  $('from').addEventListener('change', changeFrom);
+  $('open-now').addEventListener('click', () => {
+    setOpenNow(!openNow);
+    if (openNow) $('from').value = '';
+    changeFrom();
   });
   $('to').addEventListener('change', apply);
 }
@@ -828,7 +858,7 @@ function findPlaces(api, area) {
   return Place.searchNearby({
     fields: FIELDS, locationRestriction: circleAround(area), maxResultCount: 20,
     ...(genre?.types.length
-      ? { includedPrimaryTypes: genre.types }
+      ? { [isBroad(genre) || ['cafe', 'other'].includes(genre.group) ? 'includedPrimaryTypes' : 'includedTypes']: genre.types }
       : { includedTypes: ['restaurant', 'meal_takeaway'], excludedPrimaryTypes: NOT_FOOD }),
   });
 }
@@ -857,11 +887,13 @@ async function search() {
     const unique = [...new Map(results.flatMap(r => r.places).map(p => [p.id, p])).values()];
     const shops = unique.filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY').map(p => ({
       name: p.displayName, location: p.location, url: p.googleMapsURI,
-      genre: genreOf({
+      genres: genresOf({
         primaryType: p.primaryType, types: p.types, typeName: p.primaryTypeDisplayName, name: p.displayName,
+        chain: isChain(p.displayName),
       }),
       hours: hoursOf(p), place: p, reviews: p.userRatingCount, photos: p.photos?.slice(0, MAX_PHOTOS),
-    })).filter(s => s.genre && (!searched || s.genre.label === searched.label));
+    })).filter(s => (searched ? s.genres.includes(searched) : s.genres.length));
+    for (const s of shops) s.genre = searched ?? s.genres[0]; // ジャンルで探したら、そのジャンルの絵にする
     found = shops;
     foundGenre = searched;
     showFound();

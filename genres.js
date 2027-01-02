@@ -35,18 +35,18 @@ const QUERY = {
 // 店名での判定は、Google の分類がないか大まかなときだけ、上から順に使う
 const GENRES = [
   ['🍜', 'ラーメン', 'noodle', ['ramen_restaurant'], /ラーメン|らーめん|らぁ?麺|拉麺|つけ麺|中華そば|油そば|まぜそば/],
-  [SOBA, 'そば', 'noodle', [], /(?<!焼き?)そば|蕎麦/],
+  [SOBA, 'そば', 'noodle', [], /(?<!焼き?|中華|油|まぜ|つけ)そば|蕎麦/],
   [UDON, 'うどん', 'noodle', [], /うどん|饂飩|つるとんたん|丸亀製麺/],
   ['🍝', 'パスタ', 'noodle', [], /パスタ|スパゲ/],
   ['🥢', '麺', 'noodle', ['noodle_shop', 'chinese_noodle_restaurant']],
   ['🍣', '寿司', 'fish', ['sushi_restaurant'], /寿司|寿し|鮨|すし/],
-  ['🦐', '海鮮', 'fish', ['seafood_restaurant', 'oyster_bar_restaurant', 'fish_and_chips_restaurant'], /海鮮|鮮魚|魚料理/],
+  ['🦐', '海鮮', 'fish', ['seafood_restaurant', 'oyster_bar_restaurant', 'fish_and_chips_restaurant'], /海鮮|水産|漁港|漁場|(?<![金人き焼])魚(?![沼津])/],
   ['🐟', '焼き魚', 'fish', [], /焼き?魚|干物/],
   [UNAGI, 'うなぎ', 'fish', [], /うなぎ|鰻/],
   ['🍖', '焼肉', 'meat', ['yakiniku_restaurant', 'korean_barbecue_restaurant', 'barbecue_restaurant', 'mongolian_barbecue_restaurant'], /焼き?肉|ホルモン|牛たん|牛タン|ジンギスカン/],
   ['🥩', 'ステーキ', 'meat', ['steak_house'], /ステーキ|ハンバーグ|steak/i],
-  ['🍢', '焼き鳥', 'meat', ['yakitori_restaurant'], /焼き?鳥|やきとり|鳥貴族/],
-  ['🍗', '鶏料理', 'meat', ['chicken_restaurant', 'chicken_wings_restaurant'], /から揚げ|唐揚げ?|からあげ/],
+  ['🍢', '焼き鳥', 'meat', ['yakitori_restaurant'], /焼き?[鳥鶏]|やきとり|鳥貴族/],
+  ['🍗', '鶏料理', 'meat', ['chicken_restaurant', 'chicken_wings_restaurant'], /から揚げ|唐揚げ?|からあげ|地鶏|鶏料理/],
   ['🐷', 'かつ', 'meat', ['tonkatsu_restaurant'], /かつ(?!お)|カツ(?!オ|カレー)|松のや/],
   ['🍔', 'バーガー', 'meat', ['hamburger_restaurant'], /バーガー|burger/i],
   ['🐮', '牛丼', 'meat', [], /牛丼|すき家|吉野家|なか卯|^松屋/],
@@ -56,12 +56,12 @@ const GENRES = [
   ['🏮', '居酒屋', 'japanese', ['japanese_izakaya_restaurant'], /居酒屋|酒場/],
   ['🍱', '弁当屋', 'japanese', [], /弁当|駅弁|惣菜|オリジン|ほっともっと|ほっかほっか/],
   ['🍚', '定食', 'japanese', [], /定食|食堂|やよい軒|大戸屋/],
-  [SOUP_CURRY, 'スープカレー', 'asian', [], /スープカレー/],
+  [SOUP_CURRY, 'スープカレー', 'asian', [], /スープカ[レリ]ー/],
   ['🇮🇳', 'インド', 'asian', ['indian_restaurant', 'north_indian_restaurant', 'south_indian_restaurant'], /インド/],
   ['🇳🇵', 'ネパール', 'asian', [], /ネパール/],
-  ['🍛', 'カレー', 'asian', ['japanese_curry_restaurant'], /カレー|curry/i],
+  ['🍛', 'カレー', 'asian', ['japanese_curry_restaurant'], /カ[レリ]ー|咖喱|curry/i],
   ['🇹🇼', '台湾', 'asian', ['taiwanese_restaurant'], /台湾/],
-  ['🇨🇳', '中華', 'chinese', ['chinese_restaurant', 'cantonese_restaurant', 'dumpling_restaurant', 'dim_sum_restaurant'], /中華|中国料理|餃子|飯店|菜館|麻辣/],
+  ['🇨🇳', '中華', 'chinese', ['chinese_restaurant', 'cantonese_restaurant', 'dumpling_restaurant', 'dim_sum_restaurant'], /中華(?!そば)|中国料理|餃子|飯店|菜館|麻辣/],
   ['🍕', 'ピザ', 'western', ['pizza_restaurant', 'pizza_delivery'], /ピザ|ピッツァ|ピッツェリア|pizza/i],
   ['🇮🇹', 'イタリアン', 'western', ['italian_restaurant'], /イタリア|トラットリア|trattoria/i],
   ['🇫🇷', 'フレンチ', 'western', ['french_restaurant', 'bistro'], /フレンチ|フランス料理|ビストロ|bistro/i],
@@ -110,21 +110,63 @@ const GENERIC = new Set(['restaurant', 'food', 'point_of_interest', 'establishme
 const OTHER_FOOD = new Set(['cafeteria', 'deli', 'diner', 'food_court', 'salad_shop', 'snack_bar', 'hot_dog_stand', 'winery', 'hookah_bar']);
 const UNKNOWN = { icon: '❔', label: 'ジャンル不明', color: COLOR.other };
 
-// 飲食店でない(ホテルや百貨店など)なら null を返す
-function genreOf({ primaryType, types = [], typeName = '', name = '' }) {
-  const byPrimary = GENRES.find(g => g.types.includes(primaryType));
-  if (byPrimary && !BROAD.has(primaryType)) {
-    return GENRES.find(g => REFINE[primaryType]?.includes(g.label) && g.name.test(name)) || byPrimary;
-  }
-  const isGeneric = !primaryType || GENERIC.has(primaryType);
-  if (!byPrimary && !isGeneric) {
-    const isFood = primaryType.endsWith('_restaurant') || OTHER_FOOD.has(primaryType);
-    if (!isFood) return null;
-    const flag = FLAGS[primaryType.replace(/_restaurant$/, '')];
-    return { icon: flag ?? '🍽', label: typeName || 'その他', color: flag ? COLOR.asian : COLOR.other };
-  }
-  return GENRES.find(g => g.name?.test(name))
-    || byPrimary
-    || GENRES.find(g => g.types.some(t => types.includes(t)))
-    || UNKNOWN;
+const genreNamed = label => GENRES.find(g => g.label === label);
+const IZAKAYA = genreNamed('居酒屋'), BAR = genreNamed('バー'), FAST = genreNamed('ファスト'), FAMILY = genreNamed('ファミレス');
+// 料理ではなく、お店のタイプを表すジャンル
+const STYLES = new Set([IZAKAYA, BAR, FAST, FAMILY]);
+const isBroad = g => g.types.some(t => BROAD.has(t));
+
+// Google は1つの店に分類をいくつも付ける(居酒屋に「海鮮」など)。主な分類のほかに付いたものから、当てになるものを選ぶ。
+// マクドナルドに「カフェ」、回転ずしに「ラーメン」が付くような、探したときに邪魔になるものは除く
+function extraGenres({ primary, generic, types, named, chain }) {
+  // 何の店か分かっているチェーンは、メニューにあるだけの料理を数えない
+  const known = chain && ((primary && !STYLES.has(primary) && !isBroad(primary)) || named.length > 0);
+  return GENRES.filter(g => {
+    if (isBroad(g)) return false; // 「和食」はラーメン屋にも居酒屋にも付くので、主な分類のときだけ使う
+    const hit = g.types.filter(t => types.includes(t));
+    if (!hit.length) return false;
+    if (g === IZAKAYA || g === FAST || g === FAMILY) return true;
+    if (g === BAR) return generic || primary === IZAKAYA || hit.some(t => !['bar', 'bar_and_grill', 'gastropub'].includes(t));
+    if (known) return false;
+    if (g.group === 'cafe') return generic || primary?.group === 'cafe';
+    if (g.label === 'フレンチ') return STYLES.has(primary) ? primary !== FAMILY && primary !== FAST : primary?.group === 'western';
+    if (g.label === '中華') return primary?.label !== 'ラーメン';
+    return true;
+  });
 }
+
+// お店に当てはまるジャンルをすべて返す。先頭が、普段の地図に出すもの。
+// 売りの料理が分かればその料理、いろいろ出す居酒屋やバーならお店のタイプにする。
+// 飲食店でない(ホテルや百貨店など)なら空を返す
+function genresOf({ primaryType, types = [], typeName = '', name = '', chain = false }) {
+  const primary = GENRES.find(g => g.types.includes(primaryType));
+  const generic = !primaryType || GENERIC.has(primaryType);
+  let other = null; // 一覧にない料理
+  if (!primary && !generic) {
+    if (!primaryType.endsWith('_restaurant') && !OTHER_FOOD.has(primaryType)) return [];
+    const flag = FLAGS[primaryType.replace(/_restaurant$/, '')];
+    other = { icon: flag ?? '🍽', label: typeName || 'その他', color: flag ? COLOR.asian : COLOR.other };
+  }
+  const named = GENRES.filter(g => g.name?.test(name));
+  const extra = extraGenres({ primary, generic, types, named, chain });
+  const isDish = g => !STYLES.has(g) && !isBroad(g);
+  const oneDish = list => { // 売りが1種類(焼き鳥と鶏料理のような仲間は1つと数える)なら、その料理
+    const dishes = list.filter(isDish);
+    return new Set(dishes.map(g => g.group)).size === 1 ? dishes.find(g => g.label === '海鮮') ?? dishes[0] : null;
+  };
+  let main;
+  if (other) main = other;
+  else if (primary === IZAKAYA || primary === BAR) main = named.some(isDish) ? oneDish(named) ?? primary : oneDish(extra) ?? primary;
+  else if (primary && !isBroad(primary)) main = named.find(g => REFINE[primaryType]?.includes(g.label)) ?? primary;
+  else main = named[0] ?? oneDish(extra) ?? primary ?? extra[0] ?? GENRES.find(g => g.types.some(t => types.includes(t))) ?? UNKNOWN;
+  return [...new Set([main, primary, ...named, ...extra].filter(Boolean))];
+}
+const genreOf = place => genresOf(place)[0] ?? null;
+
+// お店の詳細に並べるジャンル。ほかで言えている大まかなもの(和食、麺など)は省く
+function genresToList(shown, genres) {
+  const list = [shown, ...genres.filter(g => g !== shown)];
+  return list.filter(g => g === shown || !(isBroadLabel(g) || (g.label === '麺' && list.some(o => o !== g && o.group === 'noodle'))))
+    .slice(0, 4);
+}
+const isBroadLabel = g => !!g.types && isBroad(g);
