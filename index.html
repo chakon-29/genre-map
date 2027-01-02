@@ -294,14 +294,19 @@
 const $ = id => document.getElementById(id);
 let selectedPin = null;
 
+// 営業時間外なら灰色にする
+function showClosed(el, shop) {
+  const closed = isClosed(shop);
+  el.classList.toggle('closed', closed);
+  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${shop.popular ? ' 口コミが多い' : ''}${closed ? ' 営業時間外' : ''}`);
+}
+
 function createPin(shop) {
   const el = document.createElement('button');
-  const closed = isClosed(shop);
   el.className = 'pin';
-  el.classList.toggle('closed', closed);
   el.classList.toggle('popular', !!shop.popular);
   el.style.setProperty('--c', shop.genre.color);
-  el.setAttribute('aria-label', `${shop.genre.label} ${shop.name}${shop.popular ? ' 口コミが多い' : ''}${closed ? ' 営業時間外' : ''}`);
+  showClosed(el, shop);
   const label = document.createElement('span');
   label.className = 'label';
   label.textContent = shop.genre.label;
@@ -591,6 +596,16 @@ function startLive(key) {
   document.head.append(s);
 }
 
+// 開店や閉店の時刻を過ぎたら、検索し直さなくても灰色かどうかを変える(通信はしない)
+function updateClosed() {
+  for (const { el, shop } of overlay?.pins ?? []) {
+    shop.hours = hoursOf(shop.place);
+    showClosed(el, shop);
+  }
+}
+setInterval(updateClosed, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateClosed(); });
+
 // 地図が出るまでは、地図を使うボタンを押せないようにする
 function setReady(on) {
   for (const el of [$('search'), $('locate'), $('layer'), $('goto').querySelector('button')]) el.disabled = !on;
@@ -638,7 +653,7 @@ async function initMap() {
       this.draw();
     }
     setShops(shops) {
-      this.pins = shops.map(s => ({ el: createPin(s), location: s.location }));
+      this.pins = shops.map(s => ({ el: createPin(s), location: s.location, shop: s }));
       this.layer.replaceChildren(...this.pins.map(p => p.el));
       // タップだけ止め、ドラッグやピンチは地図に渡す
       for (const { el } of this.pins) OverlayView.preventMapHitsFrom(el);
