@@ -75,9 +75,9 @@
     width: 44px; height: 44px; padding: 0; border-radius: 50%; align-items: center; justify-content: center; color: #1a5fb4;
   }
   .live #locate { display: flex; }
-  .me { position: absolute; width: 20px; height: 20px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%; background: #1a73e8; box-shadow: 0 0 0 10px rgba(26,115,232,.25), 0 1px 4px rgba(0,0,0,.5); }
-  .me-line { position: absolute; width: 3px; translate: -50% 0; background: #1a73e8; box-shadow: 0 0 0 1px #fff; }
-  .me-label { position: absolute; width: 60px; height: 26px; translate: -50% 0; border-radius: 13px; background: #1a73e8; color: #fff; font-size: 13px; font-weight: 700; line-height: 26px; text-align: center; white-space: nowrap; box-shadow: 0 1px 4px rgba(0,0,0,.4); pointer-events: none; }
+  .me { position: absolute; width: 18px; height: 18px; translate: -50% -50%; border: 3px solid #fff; border-radius: 50%; background: #1a73e8; box-shadow: 0 0 0 1px rgba(26,115,232,.5); }
+  /* ピンと同じ場所にいても分かるように、いちばん大きいピンより少し大きい輪を付ける */
+  .me::before { content: ''; position: absolute; inset: -30px; border: 2px solid rgba(26,115,232,.75); border-radius: 50%; background: rgba(26,115,232,.16); }
   #kinds { display: none; gap: 8px; width: 100%; max-width: 464px; }
   .live #kinds { display: flex; }
   #genre { display: flex; flex: 1; min-width: 0; justify-content: space-between; align-items: center; gap: 6px; padding: 0 14px; font-size: 16px; font-weight: 400; }
@@ -610,9 +610,6 @@ function setReady(on) {
   for (const el of [$('search'), $('locate'), $('layer'), $('goto').querySelector('button')]) el.disabled = !on;
 }
 
-// 現在地の印(丸と名札)を地図に出すか。ピンと重なって見づらいという声があり、いったん消している
-const SHOW_ME = false;
-
 async function initMap() {
   const { Map, OverlayView } = await google.maps.importLibrary('maps');
   ({ Place } = await google.maps.importLibrary('places'));
@@ -639,28 +636,16 @@ async function initMap() {
         return { el, x: p.x, y: p.y };
       }), map.getZoom() >= LABEL_ZOOM);
       if (!this.me) return;
-      const at = proj.fromLatLngToDivPixel(this.me.location);
-      const offset = labelOffset(at, this.pins.flatMap(({ el, location }) => {
-        const p = proj.fromLatLngToDivPixel(location);
-        return Math.hypot(p.x - at.x, p.y - at.y) < 300 ? [{ x: p.x, y: p.y, w: el.offsetWidth, h: el.offsetHeight }] : [];
-      }));
-      const { dot, line, label } = this.me;
-      for (const part of [dot, line, label]) part.style.left = `${at.x}px`;
-      dot.style.top = `${at.y}px`;
-      line.style.top = `${Math.min(at.y, at.y + offset)}px`;
-      line.style.height = `${Math.abs(offset)}px`;
-      label.style.top = `${offset < 0 ? at.y + offset - 26 : at.y + offset}px`;
+      const p = proj.fromLatLngToDivPixel(this.me.location);
+      this.me.el.style.left = `${p.x}px`;
+      this.me.el.style.top = `${p.y}px`;
     }
     onRemove() { this.layer.remove(); }
     setMe(location) {
-      if (!SHOW_ME) return;
       if (!this.me) {
-        const make = className => Object.assign(document.createElement('div'), { className });
-        this.me = { dot: make('me'), line: make('me-line'), label: make('me-label') };
-        this.me.label.textContent = '現在地';
-        // 丸と線はピンの下、名札はピンのない所に置いて、どちらも隠れないようにする
-        this.getPanes().overlayLayer.append(this.me.line, this.me.dot);
-        this.getPanes().floatPane.append(this.me.label);
+        this.me = { el: document.createElement('div') };
+        this.me.el.className = 'me';
+        this.getPanes().overlayLayer.append(this.me.el); // お店のピンを隠さないように、ピンの下に出す
       }
       this.me.location = new google.maps.LatLng(location);
       this.draw();
@@ -1234,21 +1219,6 @@ async function searchWithConditions() {
   } finally {
     $('search').disabled = false;
   }
-}
-
-// 現在地の名札を、ピンに重ならない所に置く。現在地から名札の端までの距離を返す(上なら負、下なら正)
-function labelOffset(at, pins) {
-  const near = pins.filter(p => Math.abs(p.x - at.x) < (p.w + 64) / 2 + 3);
-  const clear = side => {
-    let gap = 18;
-    for (const p of [...near].sort((a, b) => (a.y - b.y) * side)) {
-      const center = (p.y - at.y) * side, start = center - p.h / 2 - 4, end = center + p.h / 2 + 4;
-      if (start < gap + 26 && end > gap) gap = end;
-    }
-    return gap;
-  };
-  const up = clear(-1), down = clear(1);
-  return up <= down ? -up : down;
 }
 
 // ---------- 4. 共通・起動 ----------
