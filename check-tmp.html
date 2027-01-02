@@ -68,14 +68,16 @@ window.go=async()=>{
  const box=(la,lo,z=16,w=390,h=844)=>{const k=360/256/2**z;return{getNorthEast:()=>LLx(la+h*k/2*Math.cos(la*Math.PI/180),lo+w*k/2),getSouthWest:()=>LLx(la-h*k/2*Math.cos(la*Math.PI/180),lo-w*k/2)}};
  const P=ps=>ps?ps.map(p=>p.open.day+':'+p.open.hour+':'+p.open.minute+'-'+(p.close?p.close.day+':'+p.close.hour+':'+p.close.minute:'')).join(' '):String(ps);
  const now=new Date();out.push('now '+now.toISOString()+' mow '+minuteOfWeek({utcOffsetMinutes:540}));
- let n=0,bad=0,nul=0,closed=0;const seen=new Set();
+ const hol=new Set();let op=0,n=0,bad=0,nul=0,closed=0;const seen=new Set();
  for(const [nm,la,lo] of [['新宿',35.6896,139.7006],['白山',35.7217,139.7520],['東京',35.6812,139.7671],['梅田',34.7025,135.4959],['輪島',37.3906,136.8992]])for(const m of ['near','open','居酒屋','ラーメン']){
   const rs=await Promise.all(halves(box(la,lo)).map(a=>m==='near'?Place.searchNearby({fields:F,locationRestriction:circleAround(a),maxResultCount:20,includedTypes:['restaurant']}):Place.searchByText({textQuery:m==='open'?'飲食店':m,fields:F,locationRestriction:a,maxResultCount:20,language:'ja',region:'jp',...(m==='open'&&{isOpenNow:true})})));
-  for(const p of rs.flatMap(r=>r.places)){if(seen.has(p.id+m))continue;seen.add(p.id+m);n++;const h=hoursOf(p);let g;try{g=await p.isOpen()}catch(e){g='ERR '+e.message}
+  for(const p of rs.flatMap(r=>r.places)){if(seen.has(p.id+m))continue;seen.add(p.id+m);n++;const h=hoursOf(p);
    if(!h)nul++;if(h&&!h.open)closed++;
    const reg=p.regularOpeningHours?.periods,ro=reg&&openFor(reg,minuteOfWeek(p))>0;
-   if((h?h.open:undefined)!==g||(m==='open'&&h&&!h.open)||(h&&!h.open&&ro)){bad++;out.push([nm,m,p.displayName.slice(0,20),'うち='+(h?h.text:null),'G='+g,'通常='+ro,p.businessStatus,'cur '+P(p.currentOpeningHours?.periods).slice(0,160),'reg '+P(reg).slice(0,160)].join(' | '))}}}
- out.splice(1,0,'件数'+n+' 閉'+closed+' 不明'+nul+' 食い違い'+bad);
+   if(m==='open'&&h&&!h.open){bad++;out.push('Gは営業中 '+p.displayName+' '+h.text+' cur '+P(p.currentOpeningHours?.periods))}
+   if(h&&!h.open&&ro&&!hol.has(p.id)){hol.add(p.id);const d=6;const cs=p.currentOpeningHours?.periods.filter(x=>x.open.day===d);out.push('通常なら営業中 '+nm+' '+p.displayName.slice(0,22)+' | '+h.text+' | '+p.businessStatus+' | 土:今回['+P(cs)+'] 通常['+P(reg.filter(x=>x.open.day===d))+']')}
+   if(h&&h.open&&m==='near')op++;}}
+ out.splice(1,0,'通常なら営業中なのに閉'+hol.size+' 件数'+n+' 閉'+closed+' 不明'+nul+' 食い違い'+bad);
  document.getElementById('o').textContent=out.join('\n')+'\nDONE'};
 const s=document.createElement('script');s.src='https://maps.googleapis.com/maps/api/js?'+new URLSearchParams({key:GOOGLE_MAPS_API_KEY,v:'weekly',language:'ja',region:'JP',loading:'async',callback:'go'});document.head.append(s);
 </script>
