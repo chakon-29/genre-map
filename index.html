@@ -774,11 +774,11 @@ function rangeHoursText(shop, now = new Date()) {
   return `${rangeText(shop, now)}${whole ? 'は営業' : `のうち、${spans.map(text).join('と')}に営業`}`;
 }
 
-// 口コミが多く、チェーンでないお店を目立たせる。大きな街では半分以上が当てはまるので、多い順に絞る
+// 口コミが多いお店を目立たせる。大きな街では半分以上が当てはまるので、多い順に絞る
 const MANY_REVIEWS = 500;
 const MAX_POPULAR = 10;
 function markPopular(shops) {
-  const popular = new Set(shops.filter(s => s.reviews >= MANY_REVIEWS && !isChain(s.name))
+  const popular = new Set(shops.filter(s => s.reviews >= MANY_REVIEWS)
     .sort((a, b) => b.reviews - a.reviews).slice(0, MAX_POPULAR));
   for (const shop of shops) shop.popular = popular.has(shop);
 }
