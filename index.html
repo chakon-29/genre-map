@@ -421,7 +421,7 @@ function showOfficial(placeId) {
 // 月ごとの回数の枠: [1日に使える回数, 毎日増える回数]。firestore.rules と同じにする。
 // _hours は営業時間も取る検索。ルールには、取らない検索の枠(nearby と text)も残してある
 const LIMITS = { nearby_hours: [130, 12], text_hours: [130, 12] };
-const searchKinds = () => (genres.length || openNow ? ['text_hours', 'nearby_hours'] : ['nearby_hours', 'text_hours']);
+const searchKinds = () => (genres.length ? ['text_hours', 'nearby_hours'] : ['nearby_hours', 'text_hours']);
 const used = {}; // 今月使った回数
 const countingDay = () => new Date(Date.now() - 8 * 3600000); // 太平洋時間(UTC-8)で日付が変わる
 const allowed = kind => LIMITS[kind][0] + LIMITS[kind][1] * (countingDay().getUTCDate() - 1);
@@ -839,7 +839,6 @@ function setupTimeSelects() {
   };
   const setOpenNow = on => {
     openNow = on;
-    showLeft();
     $('open-now').setAttribute('aria-pressed', String(on));
   };
   const apply = () => {
@@ -870,20 +869,20 @@ function setupTimeSelects() {
 
 // 1回の検索では、Google に2度まで聞く(1度に20件まで)。月の枠も、2度で1回と数えている
 // api は nearby か text。両者は出てくるお店がかなり違うので、足りないときはもう片方で探し足す
-function questions(api, bounds) {
+function questions(api, bounds, openOnly) {
   const areas = halves(bounds);
   if (api === 'text') {
-    if (genres.length < 2) return areas.map(area => byText(genres[0], area));
+    if (genres.length < 2) return areas.map(area => byText(genres[0], area, openOnly));
     const { north, east } = { north: bounds.getNorthEast().lat(), east: bounds.getNorthEast().lng() };
     const { south, west } = { south: bounds.getSouthWest().lat(), west: bounds.getSouthWest().lng() };
-    return genres.map(g => byText(g, { south, west, north, east }));
+    return genres.map(g => byText(g, { south, west, north, east }, openOnly));
   }
   return areas.map(byNearby);
 }
 
-const byText = (genre, area) => () => Place.searchByText({
+const byText = (genre, area, openOnly) => () => Place.searchByText({
   textQuery: genre?.query ?? '飲食店', fields: FIELDS, locationRestriction: area,
-  maxResultCount: MAX_RESULTS, language: 'ja', region: 'jp', ...(openNow && { isOpenNow: true }),
+  maxResultCount: MAX_RESULTS, language: 'ja', region: 'jp', ...(openOnly && { isOpenNow: true }),
 });
 
 // Google の分類で探せるジャンルか。「そば」などは分類がないので、店名で見分けるしかない
@@ -900,24 +899,27 @@ const byNearby = area => () => {
 };
 
 const MAX_RESULTS = 20;
-const FEW_SHOPS = 10;       // 絞り込んだあと、これより少なければ探し足す
+// 絞り込んだあと、これより少なければ探し足す
+const fewShops = () => (openNow && !genres.length ? 20 : 10);
+// 開いているお店だけを Google に頼むか。全ジャンルでは人気のお店が抜けるので、1回目は頼まず、探し足すときだけにする
+const asksOpenOnly = step => openNow && (genres.length > 0 || step === 'more');
 const KEEP = 30 * 60000;    // 同じ検索を省く時間。営業中かどうかは変わっていくので、30分たったら聞き直す
 const pools = new Map();    // ジャンルの選び方ごとに、これまでに見つけたお店(ページを閉じるまで)
 const asked = new Map();    // 済んだ検索 → { at: 時刻, full: 20件の上限に届いて、まだほかにもありそうか }
 
-const askKey = (bounds, step) => [genreKey(genres), openNow, step, ...[bounds.getNorthEast(), bounds.getSouthWest()]
+const askKey = (bounds, step) => [genreKey(genres), asksOpenOnly(step), step, ...[bounds.getNorthEast(), bounds.getSouthWest()]
   .flatMap(p => [p.lat().toFixed(5), p.lng().toFixed(5)])].join();
 const answered = key => (Date.now() - (asked.get(key)?.at ?? -Infinity) < KEEP ? asked.get(key) : null);
 // 探し足せるのは、全ジャンルか、Google の分類があるジャンルのとき
 const canAddMore = () => !genres.length || hasTypes();
-const needsMore = (count, key) => ($('chain').value || timeRange || openNow) && count < FEW_SHOPS && canAddMore() && answered(key)?.full;
+const needsMore = (count, key) => ($('chain').value || timeRange || openNow) && count < fewShops() && canAddMore() && answered(key)?.full;
 
 let lastBounds = null; // 最後に検索した範囲
 // 絞り込みを変えたあと、同じ範囲でもう一度検索すると、お店が増えるかもしれないか
 function canFindMore(count) {
   if (!lastBounds) return false;
   const base = askKey(lastBounds, 'base');
-  if (openNow && !answered(base)) return true;
+  if (asksOpenOnly('base') && !answered(base)) return true;
   return !!needsMore(count, base) && !answered(askKey(lastBounds, 'more'));
 }
 
@@ -957,7 +959,7 @@ async function search() {
       if (answered(stepKey)) return true;
       const api = await reserveSearch(kinds);
       if (id !== searchId || !api) return false;
-      const results = await inTime(Promise.all(questions(api, bounds).map(q => q())));
+      const results = await inTime(Promise.all(questions(api, bounds, asksOpenOnly(step)).map(q => q())));
       if (id !== searchId) return false;
       for (const shop of results.flatMap(r => r.places).filter(p => p.businessStatus !== 'CLOSED_PERMANENTLY').map(toShop)) {
         if (!(searched.length ? searched.some(g => shop.genres.includes(g)) : shop.genres.length)) continue;
