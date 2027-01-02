@@ -64,6 +64,7 @@
     display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; border-radius: 50%;
     font-size: 20px; font-weight: 700; text-decoration: none;
   }
+  #north { display: none; right: 12px; bottom: calc(196px + env(safe-area-inset-bottom)); align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border-radius: 50%; }
   #layer {
     display: none; position: fixed; right: 12px; bottom: calc(144px + env(safe-area-inset-bottom)); z-index: 15;
     width: 44px; height: 44px; padding: 0; border-radius: 50%; align-items: center; justify-content: center;
@@ -245,6 +246,9 @@
   <span id="left" hidden></span>
   <button class="btn primary" id="search">お店を検索</button>
 </div>
+<button class="btn" id="north" aria-label="北を上に戻す">
+  <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path fill="#d93025" d="M13 2l4.5 11h-9z"/><path fill="#9aa0a6" d="M13 24l4.500-11h-9z"/></svg>
+</button>
 <button class="btn" id="layer" aria-label="航空写真" aria-pressed="false">
   <svg width="22" height="22" viewBox="0 0 22 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M11 3l8 4.5-8 4.5-8-4.5z"/><path d="M3 12l8 4.5 8-4.5"/></svg>
 </button>
@@ -610,13 +614,17 @@ function setReady(on) {
   for (const el of [$('search'), $('locate'), $('layer'), $('goto').querySelector('button')]) el.disabled = !on;
 }
 
+const CAN_ROTATE = new URLSearchParams(location.search).has('rotate'); // 試しているところ
+
 async function initMap() {
-  const { Map, OverlayView } = await google.maps.importLibrary('maps');
+  const { Map, OverlayView, RenderingType } = await google.maps.importLibrary('maps');
   ({ Place } = await google.maps.importLibrary('places'));
 
   map = new Map($('map'), {
     center: { lat: 35.6812, lng: 139.7671 }, // 東京駅。現在地が使えないときはここから始まる
     zoom: 16, disableDefaultUI: true, gestureHandling: 'greedy', clickableIcons: false,
+    // 2本指で回せる地図にする。回せない端末では、Google がふつうの地図に切り替える
+    ...(CAN_ROTATE && { renderingType: RenderingType.VECTOR, headingInteractionEnabled: true, tiltInteractionEnabled: false }),
     // Google 標準の店舗ピンを消す
     styles: [{ featureType: 'poi.business', stylers: [{ visibility: 'off' }] }],
   });
@@ -661,6 +669,12 @@ async function initMap() {
   overlay = new PinOverlay();
   overlay.setMap(map);
   map.addListener('click', closeCard);
+  map.addListener('heading_changed', () => {
+    const heading = map.getHeading() || 0;
+    $('north').style.display = heading ? 'flex' : 'none';
+    $('north').firstElementChild.style.rotate = `${-heading}deg`;
+  });
+  $('north').addEventListener('click', () => map.setHeading(0));
   map.addListener('dragstart', () => { userActed = true; collapse(true); });
   google.maps.event.addListenerOnce(map, 'idle', () => { setReady(true); start(); });
 }
